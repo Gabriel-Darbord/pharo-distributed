@@ -273,6 +273,7 @@ DsJob >> submit: index of: aStage [
 			         directory: self directoryName).
 	task program: aStage program.
 	task timeLimit: pool taskTimeLimit.
+	task lateness: [ :seconds | aStage isLate: seconds ].
 	future := futures add: (pool submitTask: task).
 	aStage taskStarted: index.
 	future whenDone: [ :ended |

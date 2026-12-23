@@ -15,7 +15,8 @@ Class {
 		'program',
 		'attempts',
 		'losses',
-		'label'
+		'label',
+		'lateness'
 	],
 	#category : 'Distributed-Tasks',
 	#package : 'Distributed',
@@ -75,10 +76,27 @@ DsTask >> label [
 ]
 
 { #category : 'attempts' }
+DsTask >> lateness: aBlock [
+	"The block gets the seconds an attempt has run and answers whether that is much more than one expects. An idle worker then runs me too. Only for a task that may run twice."
+
+	lateness := aBlock
+]
+
+{ #category : 'attempts' }
 DsTask >> losses [
 	"What is known of each worker that was lost while it ran me."
 
 	^ losses
+]
+
+{ #category : 'attempts' }
+DsTask >> needsSecondAttempt [
+
+	^ lateness isNotNil and: [
+			  attempts size = 1 and: [
+					  | attempt |
+					  attempt := attempts first.
+					  attempt isStopped not and: [ lateness value: attempt seconds ] ] ]
 ]
 
 { #category : 'printing' }

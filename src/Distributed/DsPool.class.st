@@ -43,13 +43,13 @@ Class {
 		'workerNumber',
 		'failedStarts',
 		'lastTick',
-		'refusals',
 		'lostWorkers',
 		'poller',
 		'jobs',
 		'partitionCount',
 		'taskTimeLimit',
-		'jobNumber'
+		'jobNumber',
+		'secondAttempts'
 	],
 	#classVars : [
 		'Running'
@@ -318,7 +318,8 @@ DsPool >> initialize [
 	nextId := 0.
 	workerNumber := 0.
 	jobNumber := 0.
-	failedStarts := 0
+	failedStarts := 0.
+	secondAttempts := 0
 ]
 
 { #category : 'testing' }
@@ -584,6 +585,20 @@ DsPool >> renewOutdated [
 ]
 
 { #category : 'private - dispatcher' }
+DsPool >> repeatLateTasks [
+	"When nothing waits, idle workers run again what is late: its worker may be slow, or hang without a word. The first answer counts."
+
+	| idle |
+	waiting ifNotEmpty: [ ^ self ].
+	idle := workers select: [ :each | each isIdle and: [ each isOutdated not ] ].
+	self runningAttempts do: [ :each |
+			idle ifEmpty: [ ^ self ].
+			each task needsSecondAttempt ifTrue: [
+					secondAttempts := secondAttempts + 1.
+					self give: each task to: idle removeFirst ] ]
+]
+
+{ #category : 'private - dispatcher' }
 DsPool >> runEvents [
 	"An error in a block must not end the dispatcher, on which every task depends."
 
@@ -600,6 +615,13 @@ DsPool >> runEvents [
 DsPool >> runningAttempts [
 
 	^ workers collect: [ :each | each attempt ] thenSelect: [ :each | each isNotNil ]
+]
+
+{ #category : 'accessing' }
+DsPool >> secondAttempts [
+	"How many tasks were given to a second worker because they were late."
+
+	^ secondAttempts
 ]
 
 { #category : 'settings' }
@@ -737,7 +759,8 @@ DsPool >> tick [
 	workers copy do: [ :each | self check: each ].
 	workers do: [ :each | each send: #beat id: 0 ].
 	self fillWorkers.
-	self assign
+	self assign.
+	self repeatLateTasks
 ]
 
 { #category : 'private - dispatcher' }

@@ -17,7 +17,8 @@ Class {
 		'startedAt',
 		'endedAt',
 		'losses',
-		'inFlight'
+		'inFlight',
+		'durations'
 	],
 	#category : 'Distributed-Jobs',
 	#package : 'Distributed',
@@ -82,6 +83,16 @@ DsStage >> hasLostTooMuch [
 DsStage >> isComplete [
 
 	^ pieces isNotNil and: [ wanted allSatisfy: [ :each | (results at: each) isNotNil ] ]
+]
+
+{ #category : 'testing' }
+DsStage >> isLate: seconds [
+	"A task is late when half of the others have ended and it takes three times as long as the middle one of them. The pool asks from a process of its own: nothing here changes what I hold."
+
+	| ended |
+	ended := durations.
+	(seconds > 2 and: [ ended isNotEmpty and: [ ended size * 2 >= wanted size ] ]) ifFalse: [ ^ false ].
+	^ seconds > (3 * (ended sorted at: ended size + 1 // 2))
 ]
 
 { #category : 'testing' }
@@ -212,6 +223,7 @@ DsStage >> resultAt: index put: aResult [
 
 	inFlight remove: index ifAbsent: [ ].
 	results at: index put: aResult.
+	durations := durations copyWith: aResult counters milliseconds / 1000.0.
 	self isComplete ifTrue: [ endedAt := DateAndTime now ]
 ]
 
@@ -227,6 +239,7 @@ DsStage >> setBranches: anArray output: anOutput [
 	branches := anArray.
 	output := anOutput.
 	inFlight := Set new.
+	durations := #(  ).
 	losses := 0
 ]
 
