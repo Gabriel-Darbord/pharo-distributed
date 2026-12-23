@@ -34,10 +34,11 @@ DsWorkerCommand class >> commandSpecification [
 
 { #category : 'execution' }
 DsWorkerCommand >> execute [
+	"Pharo 13 knows exitFailure: only of the context."
 
 	[ self work ]
 		on: DsError , NetworkError , FileException
-		do: [ :error | ^ self exitFailure: error messageText asString ].
+		do: [ :error | ^ self context exitFailure: error messageText asString ].
 	self exitSuccess
 ]
 

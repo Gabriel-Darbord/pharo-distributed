@@ -29,6 +29,7 @@ DsStreamingCommand class >> commandSpecification [
 
 { #category : 'execution' }
 DsStreamingCommand >> execute [
+	"Pharo 13 knows exitFailure: only of the context."
 
 	[ self work ]
 		on: Error
@@ -36,7 +37,7 @@ DsStreamingCommand >> execute [
 				Stdio stderr
 					nextPutAll: error signalerContext shortStack utf8Encoded;
 					nextPut: 10.
-				^ self exitFailure: error description ].
+				^ self context exitFailure: error description ].
 	self exitSuccess
 ]
 
