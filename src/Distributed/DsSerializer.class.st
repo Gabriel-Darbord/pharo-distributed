@@ -88,13 +88,15 @@ DsSerializer >> bytesOf: anObject [
 { #category : 'private' }
 DsSerializer >> fuelBytesOf: anObject [
 
-	^ ByteArray streamContents: [ :stream |
-			  FLSerializer new
-				  environment: (DsGlobals on: self class environment);
-				  when: [ :object | self isReplaced: object ] substituteBy: [ :aBlock | (DsBlockCheck on: aBlock) checked ];
-				  object: anObject;
-				  onStream: stream;
-				  serialize ]
+	| stream |
+	stream := DsByteStream on: (ByteArray new: 1000).
+	FLSerializer new
+		environment: (DsGlobals on: self class environment);
+		when: [ :object | self isReplaced: object ] substituteBy: [ :aBlock | (DsBlockCheck on: aBlock) checked ];
+		object: anObject;
+		onStream: stream;
+		serialize.
+	^ stream contents
 ]
 
 { #category : 'initialization' }

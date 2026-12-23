@@ -106,6 +106,15 @@ DsSerializerTest >> testLargeIntegers [
 ]
 
 { #category : 'tests' }
+DsSerializerTest >> testLongStringAndBytes [
+
+	{
+		(String new: 100000 withAll: $a).
+		(ByteArray new: 100000 withAll: 7) } do: [ :each |
+		self assert: (DsSerializer objectFrom: (DsSerializer bytesOf: each -> each)) equals: each -> each ]
+]
+
+{ #category : 'tests' }
 DsSerializerTest >> testMixedKinds [
 
 	self assertComesBack: {
