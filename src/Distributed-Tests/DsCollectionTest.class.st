@@ -300,6 +300,18 @@ DsCollectionTest >> testPartitionInterval [
 ]
 
 { #category : 'tests - sources' }
+DsCollectionTest >> testPartitionIntervalOfFloats [
+	"The step is rounded: a piece must not be computed from its own first and last element."
+
+	{
+		(0 to: 1 by: 0.1).
+		(0 to: 100 by: 0.1).
+		(1 to: 0 by: -0.1).
+		(0.1 to: 5).
+		(0 to: 1 by: 1 / 10) } do: [ :each | self assert: (pool partition: each) asArray equals: each asArray ]
+]
+
+{ #category : 'tests - sources' }
 DsCollectionTest >> testPartitionInto [
 
 	self

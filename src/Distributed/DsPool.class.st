@@ -651,14 +651,6 @@ DsPool >> openForOtherMachines [
 ]
 
 { #category : 'collections' }
-DsPool >> part: indexes of: anInterval [
-
-	^ indexes isEmpty
-		  ifTrue: [ 1 to: 0 ]
-		  ifFalse: [ (anInterval at: indexes first) to: (anInterval at: indexes last) by: anInterval increment ]
-]
-
-{ #category : 'collections' }
 DsPool >> partition: aCollection [
 	"Answer a DsCollection of these elements, cut in #partitionCount pieces."
 
@@ -671,8 +663,7 @@ DsPool >> partition: aCollection into: count [
 
 	| pieces |
 	pieces := aCollection isInterval
-		          ifTrue: [
-		          (self cut: aCollection in: count) collect: [ :each | DsIntervalPiece on: (self part: each of: aCollection) ] ]
+		          ifTrue: [ (self cut: aCollection in: count) collect: [ :each | DsIntervalPiece on: aCollection indexes: each ] ]
 		          ifFalse: [
 				          | elements |
 				          elements := aCollection asArray.
