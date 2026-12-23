@@ -5,7 +5,8 @@ Class {
 	#name : 'DsPoolTest',
 	#superclass : 'TestCase',
 	#instVars : [
-		'pool'
+		'pool',
+		'noticeAnswer'
 	],
 	#category : 'Distributed-Tests-Pool',
 	#package : 'Distributed-Tests',
@@ -68,6 +69,12 @@ DsPoolTest >> startDriverIn: aDirectory [
 		  log: aDirectory / 'driver.log'
 ]
 
+{ #category : 'private' }
+DsPoolTest >> startup: isImageStarting [
+
+	noticeAnswer := Notification signal: 'A file is missing'
+]
+
 { #category : 'helpers' }
 DsPoolTest >> stopSignal [
 
@@ -88,6 +95,14 @@ DsPoolTest >> testDirectoryIsPrivate [
 
 	pool start.
 	self assert: ((LibC resultOfCommand: 'ls -ld ' , pool directory fullName) beginsWith: 'drwx------')
+]
+
+{ #category : 'tests - start' }
+DsPoolTest >> testNoticeAtTheStartOfAWorkerIsNoError [
+	"I take the place of a part of the system that starts with a worker."
+
+	DsWorkerSession new start: self isImageStarting: true.
+	self assert: noticeAnswer
 ]
 
 { #category : 'tests' }

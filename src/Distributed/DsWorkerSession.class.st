@@ -29,7 +29,16 @@ DsWorkerSession >> idOf: aSessionHandler [
 { #category : 'startup - shutdown' }
 DsWorkerSession >> runStartup: isImageStarting [
 
-	self runList: self workerStartupList do: [ :each | each startup: isImageStarting ]
+	self runList: self workerStartupList do: [ :each | self start: each isImageStarting: isImageStarting ]
+]
+
+{ #category : 'startup - shutdown' }
+DsWorkerSession >> start: aSessionHandler isImageStarting: isImageStarting [
+	"A notice is no error, and nobody is there to read it. Pharo 13 shows one when it does not find the file of its sources, which a worker does not need."
+
+	[ aSessionHandler startup: isImageStarting ]
+		on: Notification
+		do: [ :notice | notice resume: true ]
 ]
 
 { #category : 'accessing' }
