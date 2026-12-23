@@ -91,6 +91,21 @@ DsPoolTest >> testDirectoryIsPrivate [
 ]
 
 { #category : 'tests' }
+DsPoolTest >> testReplacedWorkerHasTheNewCode [
+	"A worker that takes the place of a lost one starts after the change: it must not start from the image that was copied before."
+
+	self class compile: 'answerForAWorker ^ 41' classified: 'generated'.
+	[
+		pool start.
+		self assert: ((pool submit: #answerForAWorker with: self class new) valueWithin: 20 seconds) equals: 41.
+		self class compile: 'answerForAWorker ^ 42' classified: 'generated'.
+		pool workers do: [ :each | DsLibC uniqueInstance kill: each pid ].
+		self waitUntil: [ pool lostWorkers size = 2 ].
+		self assert: ((pool submit: #answerForAWorker with: self class new) valueWithin: 20 seconds) equals: 42 ] ensure: [
+		self class removeSelector: #answerForAWorker ]
+]
+
+{ #category : 'tests' }
 DsPoolTest >> testSecretIsNotAnArgument [
 
 	| commands |
@@ -98,7 +113,7 @@ DsPoolTest >> testSecretIsNotAnArgument [
 	self waitForWorkers.
 	commands := self processIds collect: [ :each | DsProcess commandOf: each ].
 	commands do: [ :each |
-			self assert: (each includesSubstring: '--configuration=').
+			self assert: (each includesSubstring: '--configuration').
 			self deny: (each includesSubstring: 'secret') ].
 	self assertEmpty: (pool directory files select: [ :each | each extension = 'ston' ])
 ]

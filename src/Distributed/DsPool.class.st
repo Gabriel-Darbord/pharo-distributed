@@ -49,7 +49,15 @@ Class {
 		'partitionCount',
 		'taskTimeLimit',
 		'jobNumber',
-		'secondAttempts'
+		'secondAttempts',
+		'joinAddress',
+		'joinPort',
+		'joinSecret',
+		'comparedPackages',
+		'codePrints',
+		'comparing',
+		'parentDirectory',
+		'aloneSince'
 	],
 	#classVars : [
 		'Running'
@@ -124,6 +132,15 @@ DsPool >> abandon [
 	workers := OrderedCollection new
 ]
 
+{ #category : 'private - workers' }
+DsPool >> accept: aWorker [
+	"From now on the worker gets tasks."
+
+	failedStarts := 0.
+	aWorker mustCompare: false.
+	self sendPlaces
+]
+
 { #category : 'jobs' }
 DsPool >> addJob: aJob [
 	"Answer the number of the job. The last jobs are kept, to look at."
@@ -152,10 +169,12 @@ DsPool >> ask: aBlock [
 DsPool >> assign [
 	"Give the waiting tasks to the idle workers."
 
+	waiting ifEmpty: [ ^ self ].
 	self renewOutdated.
+	self compareCode.
 	[ waiting isEmpty ] whileFalse: [
 			| worker |
-			worker := workers detect: [ :each | each isIdle and: [ each isOutdated not ] ] ifNone: [ ^ self ].
+			worker := workers detect: [ :each | each isFree ] ifNone: [ ^ self ].
 			self give: waiting removeFirst to: worker ]
 ]
 
@@ -174,7 +193,7 @@ DsPool >> check: aWorker [
 
 	| attempt |
 	aWorker isStarting ifTrue: [
-			aWorker process isRunning ifFalse: [ ^ self worker: aWorker isLostBecause: 'It ended before it had connected' ].
+			aWorker hasEnded ifTrue: [ ^ self worker: aWorker isLostBecause: 'It ended before it had connected' ].
 			aWorker secondsOfSilence > 60 ifTrue: [ self worker: aWorker isLostBecause: 'It did not connect within a minute' ].
 			^ self ].
 	aWorker secondsOfSilence > silenceLimit asSeconds ifTrue: [
@@ -186,12 +205,65 @@ DsPool >> check: aWorker [
 		ifFalse: [ attempt isTooLong ifTrue: [ self stopTooLong: attempt ] ]
 ]
 
+{ #category : 'private - workers' }
+DsPool >> checkThatSomeoneWorks [
+	"A pool that only has workers of other machines cannot start one. Tasks wait a minute for one to join, and then fail."
+
+	(workerCount = 0 and: [ workers isEmpty and: [ waiting isNotEmpty ] ]) ifFalse: [ ^ aloneSince := nil ].
+	aloneSince ifNil: [ aloneSince := Time millisecondClockValue ].
+	Time millisecondClockValue - aloneSince > 60000 ifTrue: [
+			aloneSince := nil.
+			self failToStart ]
+]
+
 { #category : 'private - code' }
 DsPool >> codeChanged: anAnnouncement [
-	"The workers were copied before this change. Many changes may come one after the other: only the next task needs new workers."
+	"The workers have the code from before this change. Many changes may come one after the other: only the next task needs to know."
 
-	imageFile ifNotNil: [ ^ self ].
-	self dispatch: [ workers do: [ :each | each isLocal ifTrue: [ each isOutdated: true ] ] ]
+	self dispatch: [
+			codePrints := nil.
+			comparing := nil.
+			launcher forgetCopy.
+			workers do: [ :each |
+					(each isCopy or: [ each isStarting and: [ imageFile isNil and: [ each isLocal ] ] ])
+						ifTrue: [ each isOutdated: true ]
+						ifFalse: [ each isStarting ifFalse: [ each mustCompare: true ] ] ] ]
+]
+
+{ #category : 'private - code' }
+DsPool >> compareCode [
+	"A worker that was not copied from this image must have the same code. Reading the code of this image takes some seconds, in a process that nobody waits for."
+
+	| token |
+	(comparing isNil and: [ workers anySatisfy: [ :each | each mustCompare ] ]) ifFalse: [ ^ self ].
+	codePrints ifNotNil: [ ^ self compareCodeWith: codePrints ].
+	token := Object new.
+	comparing := token.
+	[
+		| prints |
+		prints := DsCodePrints ofThisImage.
+		self dispatch: [
+				comparing == token ifTrue: [
+						comparing := nil.
+						codePrints := prints.
+						self compareCodeWith: prints ] ] ] forkAt: Processor userBackgroundPriority named: 'Reader of the code of a pool'
+]
+
+{ #category : 'private - code' }
+DsPool >> compareCodeWith: prints [
+
+	(workers select: [ :each | each mustCompare ]) do: [ :each |
+			| reason |
+			reason := self reasonToRefuse: each with: prints.
+			reason ifNil: [ self accept: each ] ifNotNil: [ self refuse: each because: reason ] ].
+	self assign
+]
+
+{ #category : 'settings' }
+DsPool >> comparedPackages: aBlock [
+	"A worker of another machine is refused when a package that it has too has other code there. The block gets the name of a package and answers whether that matters. By default all of them do."
+
+	comparedPackages := aBlock
 ]
 
 { #category : 'private - workers' }
@@ -257,10 +329,12 @@ DsPool >> failAll: aString [
 DsPool >> failToStart [
 	"No worker starts: whoever waits must know. The next task tries again."
 
+	| reason |
 	failedStarts := 0.
+	reason := lostWorkers ifEmpty: [ 'None has joined' ] ifNotEmpty: [ 'The last one: ' , lostWorkers last ].
 	waiting do: [ :each |
 			each future fail: (DsWorkersLost new
-					 messageText: 'The workers do not start. The last one: ' , lostWorkers last;
+					 messageText: 'There is no worker, and none starts. ' , reason;
 					 yourself) ].
 	waiting := OrderedCollection new
 ]
@@ -335,6 +409,25 @@ DsPool >> jobs [
 	^ jobs copy
 ]
 
+{ #category : 'accessing' }
+DsPool >> joinPort [
+	"The port where the workers of other machines connect, or nil."
+
+	^ isRunning & joinSecret isNotNil ifTrue: [ listeners last port ]
+]
+
+{ #category : 'private - workers' }
+DsPool >> joined: aConnection as: aRole name: aName [
+	"A worker of another machine. It opens two connections, one after the other."
+
+	| worker |
+	(#( 'send' 'receive' ) includes: aRole) ifFalse: [ ^ aConnection close ].
+	worker := workers
+		          detect: [ :each | each name = aName and: [ each isStarting and: [ each isLocal not ] ] ]
+		          ifNone: [ workers add: (DsWorkerProxy pool: self name: aName process: nil) ].
+	worker connect: aConnection as: aRole
+]
+
 { #category : 'collections' }
 DsPool >> linesOf: aPath [
 	"Answer the lines of a UTF-8 text file, or of all the files of a directory but those whose name begins with . or _. The workers read them, each its own pieces: the file must be there under the same name for all of them."
@@ -367,6 +460,17 @@ DsPool >> linesOf: aPath encoding: anEncoding skippingFirst: skipsFirst [
 						          skipsFirstLine: skipsFirst;
 						          yourself ] ].
 	^ DsCollection pool: self node: (DsSource label: 'lines of ' , file fullName pieces: pieces)
+]
+
+{ #category : 'settings' }
+DsPool >> listenOn: anAddress port: anInteger secret: aSecret [
+	"Let workers of other machines join, before I start. The address is one of this machine, as #[ 192 168 1 10 ] or '192.168.1.10', and '0.0.0.0' is all of them. Who knows the secret can run any code here and in the workers. What goes through the network can be read by who sees it: use a tunnel or a private network."
+
+	joinAddress := anAddress isString
+		               ifTrue: [ ((anAddress substrings: '.') collect: [ :each | each asInteger ]) asByteArray ]
+		               ifFalse: [ anAddress ].
+	joinPort := anInteger.
+	joinSecret := aSecret
 ]
 
 { #category : 'settings' }
@@ -449,6 +553,7 @@ DsPool >> open [
 		            port: listeners first port
 		            secret: secret.
 	launcher imageFile: imageFile.
+	joinSecret ifNotNil: [ self openForOtherMachines ].
 	events := AtomicSharedQueue new.
 	lastTick := Time millisecondClockValue.
 	isRunning := true.
@@ -457,6 +562,17 @@ DsPool >> open [
 	poller := DsSocketPoller new.
 	poller start.
 	self watchCode
+]
+
+{ #category : 'private' }
+DsPool >> openForOtherMachines [
+
+	launcher dataAddress: joinAddress secret: joinSecret.
+	listeners add: (DsListener
+			 address: joinAddress
+			 port: joinPort
+			 secret: joinSecret
+			 do: [ :connection :role :name | self dispatch: [ self joined: connection as: role name: name ] ])
 ]
 
 { #category : 'collections' }
@@ -542,11 +658,43 @@ DsPool >> programFor: anObject [
 	^ DsProgram id: (self ask: [ self newId ]) object: anObject
 ]
 
+{ #category : 'private - code' }
+DsPool >> reasonToRefuse: aWorker with: prints [
+	"Answer nil when the worker has the code of this image."
+
+	| differences |
+	(aWorker descriptionAt: #pharo) = SystemVersion current major ifFalse: [
+			^ 'It is an image of Pharo {1}, and this one of Pharo {2}' format: {
+					  (aWorker descriptionAt: #pharo).
+					  SystemVersion current major } ].
+	differences := prints
+		               differencesWith: (DsCodePrints prints: (aWorker descriptionAt: #packages))
+		               among: (comparedPackages ifNil: [ [ :name | true ] ]).
+	differences ifEmpty: [ ^ nil ].
+	^ String streamContents: [ :stream |
+			  stream nextPutAll: 'Its code is not that of the image of the pool. These packages differ: '.
+			  differences do: [ :each | stream nextPutAll: each ] separatedBy: [ stream nextPutAll: ', ' ] ]
+]
+
 { #category : 'accessing' }
 DsPool >> refusals [
 	"The text of each connection that was refused."
 
 	^ listeners flatCollect: [ :each | each refusals ]
+]
+
+{ #category : 'private - workers' }
+DsPool >> refuse: aWorker because: aReason [
+
+	| attempt |
+	attempt := aWorker attempt.
+	aWorker refuse: aReason.
+	workers remove: aWorker.
+	self rememberLoss: aWorker name , ': ' , aReason.
+	attempt ifNotNil: [ self lost: attempt because: aReason ].
+	aWorker isLocal ifTrue: [ failedStarts := failedStarts + 1 ].
+	(self hasFailedToStart or: [ workers isEmpty and: [ workerCount = 0 ] ]) ifTrue: [ ^ self failToStart ].
+	self sendPlaces
 ]
 
 { #category : 'private - workers' }
@@ -558,13 +706,15 @@ DsPool >> rememberLoss: aString [
 
 { #category : 'jobs' }
 DsPool >> removeFilesOf: aJob [
-	"A task that was cancelled a moment ago may still write. What is left then goes with my directory."
+	"A task that was cancelled a moment ago may still write. What is left then goes with the directory it is in."
 
-	| files |
+	| name files |
 	isRunning ifFalse: [ ^ self ].
-	files := directory / aJob directoryName.
+	name := aJob directoryName.
+	files := directory / name.
+	self dispatch: [ workers do: [ :each | each isLocal ifFalse: [ each send: #clean id: 0 bytes: name utf8Encoded ] ] ].
 	[ files ensureDeleteAll ]
-		on: FileException
+		on: Error
 		do: [ :error | self dispatch: [ files ensureDeleteAll ] ]
 ]
 
@@ -573,14 +723,12 @@ DsPool >> renewOutdated [
 	"When tasks wait, replace the idle workers that have old code. Those that run a task finish it first."
 
 	| outdated |
-	waiting ifEmpty: [ ^ self ].
 	outdated := workers select: [ :each | each isOutdated and: [ each isIdle or: [ each isStarting ] ] ].
 	outdated ifEmpty: [ ^ self ].
 	outdated do: [ :each |
 			each quit.
 			each giveUp.
 			workers remove: each ].
-	launcher copyImage.
 	self fillWorkers
 ]
 
@@ -588,14 +736,14 @@ DsPool >> renewOutdated [
 DsPool >> repeatLateTasks [
 	"When nothing waits, idle workers run again what is late: its worker may be slow, or hang without a word. The first answer counts."
 
-	| idle |
+	| free |
 	waiting ifNotEmpty: [ ^ self ].
-	idle := workers select: [ :each | each isIdle and: [ each isOutdated not ] ].
+	free := workers select: [ :each | each isFree ].
 	self runningAttempts do: [ :each |
-			idle ifEmpty: [ ^ self ].
+			free ifEmpty: [ ^ self ].
 			each task needsSecondAttempt ifTrue: [
 					secondAttempts := secondAttempts + 1.
-					self give: each task to: idle removeFirst ] ]
+					self give: each task to: free removeFirst ] ]
 ]
 
 { #category : 'private - dispatcher' }
@@ -624,6 +772,19 @@ DsPool >> secondAttempts [
 	^ secondAttempts
 ]
 
+{ #category : 'private - workers' }
+DsPool >> sendPlaces [
+	"Tell all the workers from whom they get the files of each storage."
+
+	| places bytes |
+	joinSecret ifNil: [ ^ self ].
+	places := Dictionary new.
+	workers do: [ :each |
+		each place ifNotNil: [ :place | (places at: each storage ifAbsentPut: [ OrderedCollection new ]) add: place ] ].
+	bytes := DsSerializer bytesOf: (places collect: [ :each | each asArray ]).
+	workers do: [ :each | each send: #places id: 0 bytes: bytes ]
+]
+
 { #category : 'settings' }
 DsPool >> silenceLimit [
 
@@ -641,7 +802,7 @@ DsPool >> silenceLimit: aDuration [
 DsPool >> start [
 
 	isRunning ifTrue: [ ^ self ].
-	directory := DsPoolDirectory create.
+	directory := DsPoolDirectory createIn: (parentDirectory ifNil: [ FileLocator temp asFileReference ]).
 	[ self open ]
 		on: Error
 		do: [ :error |
@@ -704,6 +865,13 @@ DsPool >> stopTooLong: anAttempt [
 	task attempts do: [ :each | each stop ]
 ]
 
+{ #category : 'settings' }
+DsPool >> storageIn: aDirectory [
+	"Where the directory for all my files is made, before I start. By default in that of the system for temporary files, which may be small, or in memory."
+
+	parentDirectory := aDirectory asFileReference
+]
+
 { #category : 'tasks' }
 DsPool >> submit: aBlockOrSelector [
 	"Run a block without arguments in a worker. Answer the DsFuture of its value."
@@ -759,6 +927,7 @@ DsPool >> tick [
 	workers copy do: [ :each | self check: each ].
 	workers do: [ :each | each send: #beat id: 0 ].
 	self fillWorkers.
+	self checkThatSomeoneWorks.
 	self assign.
 	self repeatLateTasks
 ]
@@ -778,6 +947,18 @@ DsPool >> waitForEndOf: processes [
 	| end |
 	end := Time millisecondClockValue + 1000.
 	[ Time millisecondClockValue < end and: [ processes anySatisfy: [ :each | each isRunning ] ] ] whileTrue: [ 10 milliSeconds wait ]
+]
+
+{ #category : 'starting and stopping' }
+DsPool >> waitForWorkers: count within: aDuration [
+	"Wait until that many workers can take a task. Not needed for the workers of this machine: the tasks wait for them."
+
+	| end |
+	end := DateAndTime now + aDuration.
+	[ (self ask: [ workers count: [ :each | each isStarting not and: [ each mustCompare not ] ] ]) >= count ] whileFalse: [
+			DateAndTime now > end ifTrue: [
+				DsTimeLimitExceeded signal: 'Fewer than ' , count printString , ' workers came within ' , aDuration humanReadablePrintString ].
+			50 milliSeconds wait ]
 ]
 
 { #category : 'private - code' }
@@ -809,10 +990,7 @@ DsPool >> worker: aWorker isLostBecause: aReason [
 	| attempt words |
 	aWorker isGone ifTrue: [ ^ self ].
 	attempt := aWorker attempt.
-	attempt ifNil: [
-			failedStarts := failedStarts + (aWorker isStarting
-				                 ifTrue: [ 1 ]
-				                 ifFalse: [ 0 ]) ].
+	(attempt isNil and: [ aWorker isStarting and: [ aWorker isLocal ] ]) ifTrue: [ failedStarts := failedStarts + 1 ].
 	words := aWorker lastWords.
 	aWorker giveUp.
 	workers remove: aWorker.
@@ -826,6 +1004,7 @@ DsPool >> worker: aWorker isLostBecause: aReason [
 							 cr;
 							 nextPutAll: words ] ]).
 	attempt ifNotNil: [ self lost: attempt because: lostWorkers last ].
+	self sendPlaces.
 	self hasFailedToStart
 		ifTrue: [ self failToStart ]
 		ifFalse: [ self fillWorkers ].
@@ -835,8 +1014,10 @@ DsPool >> worker: aWorker isLostBecause: aReason [
 { #category : 'private - dispatcher' }
 DsPool >> worker: aWorker isReady: aDictionary [
 
-	failedStarts := 0.
-	aWorker ready: aDictionary
+	aWorker ready: aDictionary.
+	aWorker mustCompare
+		ifTrue: [ self compareCode ]
+		ifFalse: [ self accept: aWorker ]
 ]
 
 { #category : 'private - dispatcher' }

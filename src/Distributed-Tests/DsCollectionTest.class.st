@@ -381,7 +381,7 @@ DsCollectionTest >> testSeveralJobsAtOnce [
 			[
 				results at: index put: (self pairs reduceByKey: [ :a :b | a + b ]) values sum.
 				done signal ] fork ].
-	4 timesRepeat: [ done wait: 30 seconds onCompletion: [ ] onTimeout: [ self fail: 'a job did not end' ] ].
+	4 timesRepeat: [ self deny: (done waitTimeoutMilliseconds: 30000) description: 'a job did not end' ].
 	self assert: results equals: #( 5050 5050 5050 5050 )
 ]
 

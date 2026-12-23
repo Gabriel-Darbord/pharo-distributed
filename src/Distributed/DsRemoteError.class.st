@@ -40,6 +40,18 @@ DsRemoteError class >> from: anArray worker: aName [
 ]
 
 { #category : 'private' }
+DsRemoteError class >> lineOf: aContext [
+	"Name the method a block was written in. The block has been sent here, so the context of that method is not on the stack, and Pharo 13 prints another one."
+
+	^ [
+		  aContext closure
+			  ifNil: [ aContext printString ]
+			  ifNotNil: [ :closure | '[ ] in ' , aContext methodClass name , '>>' , aContext selector ] ]
+		  on: Error
+		  do: [ :error | 'A context that cannot be printed' ]
+]
+
+{ #category : 'private' }
 DsRemoteError class >> stackOf: aContext upTo: aSelector [
 
 	| context count |
@@ -48,9 +60,7 @@ DsRemoteError class >> stackOf: aContext upTo: aSelector [
 	^ String streamContents: [ :stream |
 			  [ context isNil or: [ context selector = aSelector or: [ count > 200 ] ] ] whileFalse: [
 					  stream
-						  nextPutAll: ([ context printString ]
-								   on: Error
-								   do: [ :error | 'A context that cannot be printed' ]);
+						  nextPutAll: (self lineOf: context);
 						  lf.
 					  context := context sender.
 					  count := count + 1 ] ]

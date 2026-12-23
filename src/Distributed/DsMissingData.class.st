@@ -25,11 +25,14 @@ DsMissingData >> distributedDetails [
 ]
 
 { #category : 'accessing' }
-DsMissingData >> storage: aStorage path: aPath [
+DsMissingData >> storage: aStorage path: aPathOrNil [
+	"Without a path, nothing in the storage can be read."
 
 	storage := aStorage.
-	path := aPath.
-	self messageText: ('The file {1} of the storage {2}, which another task wrote, cannot be read' format: {
-				 path.
-				 storage })
+	path := aPathOrNil.
+	self messageText:
+		(path ifNil: [ 'No worker answers for the storage {1}, where other tasks wrote' format: { storage } ] ifNotNil: [
+				 'The file {1} of the storage {2}, which another task wrote, cannot be read' format: {
+						 path.
+						 storage } ])
 ]

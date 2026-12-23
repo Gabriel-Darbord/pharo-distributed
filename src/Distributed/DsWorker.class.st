@@ -15,7 +15,9 @@ Class {
 		'current',
 		'taskProcess',
 		'lastHeard',
-		'memory'
+		'memory',
+		'fetcher',
+		'dataServer'
 	],
 	#category : 'Distributed-Pool',
 	#package : 'Distributed',
@@ -31,11 +33,41 @@ DsWorker class >> commandName [
 
 { #category : 'instance creation' }
 DsWorker class >> configuration: aDictionary [
-	"The keys: host, port and secret of the pool, name of this worker, and storage, the directory where it writes."
+	"The keys: host, port and secret of the pool, name of this worker, and storage, the directory where it writes.
+	These may be absent: isCopy, whether the image is a copy of that of the pool; patience, the seconds to try until the pool is there; dataAddress, dataPort and dataSecret, for the workers that read what this one wrote."
 
 	^ self new
 		  setConfiguration: aDictionary;
 		  yourself
+]
+
+{ #category : 'starting' }
+DsWorker class >> join: aHost port: aPort secret: aSecret in: aDirectory dataPort: anInteger [
+	"Work for a pool of another machine, until it ends. What I write goes to a new directory in this one, which I remove. The other workers read it through the port for data, or through a free one when it is 0."
+
+	| storage |
+	storage := DsPoolDirectory createIn: aDirectory.
+	^ [
+		  (self configuration: {
+				   (#host -> aHost).
+				   (#port -> aPort).
+				   (#secret -> aSecret).
+				   (#name -> self nameForJoining).
+				   (#storage -> storage fullName).
+				   (#dataAddress -> #[ 0 0 0 0 ]).
+				   (#dataPort -> anInteger).
+				   (#dataSecret -> aSecret).
+				   (#patience -> 60) } asDictionary) run ] ensure: [ storage ensureDeleteAll ]
+]
+
+{ #category : 'starting' }
+DsWorker class >> nameForJoining [
+	"The name of the machine, for people, and something that no other worker has."
+
+	^ '{1}-{2}-{3}' format: {
+			  (NetNameResolver localHostName copyUpTo: $.).
+			  DsLibC uniqueInstance processId.
+			  (DsHandshake randomBytes: 3) hex }
 ]
 
 { #category : 'logging' }
@@ -53,13 +85,20 @@ DsWorker class >> print: anException [
 
 { #category : 'starting' }
 DsWorker class >> startFromArguments: aCollection [
-	"Work until the pool ends. The file with the secret is read once and removed."
+	"For a copy of an image, which does not read its command line in the usual way."
 
-	| prefix file configuration |
-	prefix := '--configuration='.
-	file := ((aCollection detect: [ :each | each beginsWith: prefix ]) allButFirst: prefix size) asFileReference.
-	configuration := file readStreamDo: [ :stream | STON fromStream: stream ].
-	file ensureDelete.
+	| option |
+	option := aCollection indexOf: '--configuration'.
+	self startFromFile: (aCollection at: option + 1) asFileReference
+]
+
+{ #category : 'starting' }
+DsWorker class >> startFromFile: aFileReference [
+	"For a worker that a pool started. The file holds the secret: it is read once and removed."
+
+	| configuration |
+	configuration := aFileReference readStreamDo: [ :stream | STON fromStream: stream ].
+	aFileReference ensureDelete.
 	(self configuration: configuration) run
 ]
 
@@ -106,7 +145,7 @@ DsWorker >> causeOf: anException [
 DsWorker >> connectAs: aRole [
 
 	| result |
-	result := DsConnection to: (configuration at: #host) port: (configuration at: #port) timeout: 10.
+	result := self openConnection.
 	(DsHandshake secret: (configuration at: #secret)) join: result as: aRole name: self name.
 	^ result
 ]
@@ -114,10 +153,15 @@ DsWorker >> connectAs: aRole [
 { #category : 'private - pool' }
 DsWorker >> description [
 
-	^ {
-		  (#processId -> DsLibC uniqueInstance processId).
-		  (#pharo -> SystemVersion current major).
-		  (#memory -> self memorySize) } asDictionary
+	| result |
+	result := {
+		          (#processId -> DsLibC uniqueInstance processId).
+		          (#pharo -> SystemVersion current major).
+		          (#memory -> self memorySize).
+		          (#storage -> self storage fullName) } asDictionary.
+	dataServer ifNotNil: [ result at: #dataPort put: dataServer port ].
+	(configuration at: #isCopy ifAbsent: [ false ]) ifFalse: [ result at: #packages put: DsCodePrints ofThisImage prints ].
+	^ result
 ]
 
 { #category : 'private - tasks' }
@@ -149,7 +193,17 @@ DsWorker >> handle: aFrame [
 	aFrame kind = #task ifTrue: [ ^ self startTask: aFrame ].
 	aFrame kind = #cancel ifTrue: [ ^ self cancel: aFrame id ].
 	aFrame kind = #program ifTrue: [ ^ programs at: aFrame id put: aFrame ].
-	aFrame kind = #forget ifTrue: [ ^ programs removeKey: aFrame id ifAbsent: [ ] ]
+	aFrame kind = #forget ifTrue: [ ^ programs removeKey: aFrame id ifAbsent: [ ] ].
+	aFrame kind = #places ifTrue: [ ^ self places: aFrame object ].
+	aFrame kind = #clean ifTrue: [ ^ self remove: aFrame bytes utf8Decoded ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> leave [
+
+	taskProcess ifNotNil: [ taskProcess suspend ].
+	fetcher ifNotNil: [ fetcher close ].
+	dataServer ifNotNil: [ dataServer stop ]
 ]
 
 { #category : 'accessing' }
@@ -178,7 +232,33 @@ DsWorker >> newRunIn: aDirectoryName [
 
 	^ (DsRun directory: self storage / aDirectoryName memory: self memory)
 		  storage: self storage fullName;
+		  fetcher: fetcher;
 		  yourself
+]
+
+{ #category : 'private - pool' }
+DsWorker >> openConnection [
+	"The pool may start after me."
+
+	| end |
+	end := Time millisecondClockValue + ((configuration at: #patience ifAbsent: [ 0 ]) * 1000).
+	[
+		[ ^ DsConnection to: (configuration at: #host) port: (configuration at: #port) timeout: 10 ]
+			on: NetworkError
+			do: [ :error | Time millisecondClockValue > end ifTrue: [ error pass ] ].
+		1 second wait ] repeat
+]
+
+{ #category : 'private - pool' }
+DsWorker >> places: aDictionary [
+	"A place without an address is on the machine of the pool, whose name I know."
+
+	fetcher ifNil: [ ^ self ].
+	fetcher places: (aDictionary collect: [ :all |
+				 all collect: [ :each |
+						 {
+							 (each first ifNil: [ configuration at: #host ]).
+							 each second } ] ])
 ]
 
 { #category : 'private - pool' }
@@ -229,21 +309,35 @@ DsWorker >> readFrames [
 	[
 		frame := connection nextFrame.
 		lastHeard := Time millisecondClockValue.
-		frame kind = #quit ] whileFalse: [ self handle: frame ]
+		frame kind = #quit ] whileFalse: [ self handle: frame ].
+	frame bytes ifNotEmpty: [ :reason | DsRefused signal: reason utf8Decoded ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> remove: aDirectoryName [
+	"The files of a job that has ended."
+
+	[ (self storage / aDirectoryName) ensureDeleteAll ]
+		on: Error
+		do: [ :error | "A task that was cancelled still writes: the rest goes with my storage" ]
 ]
 
 { #category : 'running' }
 DsWorker >> run [
-	"Answer when the pool said to stop, or is gone."
+	"Answer when the pool said to stop, or is gone. Signal DsRefused when it does not want me."
 
-	ErrorHandler default: (DsWorkerErrorHandler on: self).
-	connection := (self connectAs: 'receive') sendingOn: (self connectAs: 'send').
-	connection send: #ready id: 0 object: self description.
-	self startBeating.
+	| description |
+	(DsWorkerErrorHandler on: self) install.
 	DsSocketPoller new start.
-	[ self readFrames ]
-		on: ConnectionClosed
-		do: [ :error | self poolIsGone ]
+	self startDataServer.
+	description := self description.
+	connection := (self connectAs: 'receive') sendingOn: (self connectAs: 'send').
+	connection send: #ready id: 0 object: description.
+	self startBeating.
+	[
+		[ self readFrames ]
+			on: ConnectionClosed
+			do: [ :error | self poolIsGone ] ] ensure: [ self leave ]
 ]
 
 { #category : 'private - tasks' }
@@ -275,6 +369,20 @@ DsWorker >> startBeating [
 			connection close ]
 			on: ConnectionClosed
 			do: [ :error | "The process that reads knows it too" ] ] forkAt: Processor highIOPriority named: 'Beats of a worker'
+]
+
+{ #category : 'private - pool' }
+DsWorker >> startDataServer [
+	"Only for a pool that has workers on several machines."
+
+	| secret |
+	secret := configuration at: #dataSecret ifAbsent: [ ^ self ].
+	fetcher := DsDataFetcher secret: secret name: self name.
+	dataServer := DsDataServer
+		              storage: self storage
+		              address: (configuration at: #dataAddress)
+		              port: (configuration at: #dataPort)
+		              secret: secret
 ]
 
 { #category : 'private - tasks' }

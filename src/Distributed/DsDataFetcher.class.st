@@ -1,0 +1,119 @@
+"
+I read pieces of files that are in the storage of other workers, from the DsDataServer of one of them.
+
+The pool tells which workers have which storage, each time one joins or leaves. Workers of one machine that share a storage are asked one after the other, until one answers.
+
+	fetcher := DsDataFetcher secret: aSecret name: 'worker-1'.
+	fetcher places: { ('storage' -> { { 'localhost'. 4000 } }) } asDictionary.
+	fetcher read: 'a file' of: 'storage' from: 0 size: 100
+
+I answer nil when nobody has the bytes: the file is lost, or whoever had it.
+"
+Class {
+	#name : 'DsDataFetcher',
+	#superclass : 'Object',
+	#instVars : [
+		'secret',
+		'name',
+		'places',
+		'connections'
+	],
+	#category : 'Distributed-Machines',
+	#package : 'Distributed',
+	#tag : 'Machines'
+}
+
+{ #category : 'instance creation' }
+DsDataFetcher class >> secret: aSecret name: aString [
+
+	^ self new
+		  setSecret: aSecret name: aString;
+		  yourself
+]
+
+{ #category : 'accessing' }
+DsDataFetcher class >> timeLimit [
+	"The seconds that a worker may say nothing before I ask another one, or give up."
+
+	^ 30
+]
+
+{ #category : 'private' }
+DsDataFetcher >> ask: aPlace for: aRequest [
+	"A connection is kept for the next request, unless something stops this one: its answer would come to the next."
+
+	| isDone |
+	isDone := false.
+	^ [
+		  [
+			  | connection answer |
+			  connection := self connectionTo: aPlace.
+			  connection send: #fetch id: 0 object: aRequest.
+			  answer := connection nextFrame.
+			  isDone := true.
+			  answer kind = #data ifTrue: [ answer bytes ] ]
+			  on: NetworkError , DsRefused
+			  do: [ :error | nil ] ] ensure: [ isDone ifFalse: [ self forget: aPlace ] ]
+]
+
+{ #category : 'operations' }
+DsDataFetcher >> canReach: aStorage [
+
+	^ (places at: aStorage ifAbsent: [ #(  ) ]) anySatisfy: [ :place |
+			  [
+				  self connectionTo: place.
+				  true ]
+				  on: NetworkError , DsRefused
+				  do: [ :error | false ] ]
+]
+
+{ #category : 'operations' }
+DsDataFetcher >> close [
+
+	connections do: [ :each | each close ].
+	connections := Dictionary new
+]
+
+{ #category : 'private' }
+DsDataFetcher >> connectionTo: aPlace [
+
+	^ connections at: aPlace ifAbsentPut: [
+			  | connection |
+			  connection := DsConnection to: aPlace first port: aPlace second timeout: 5.
+			  (DsHandshake secret: secret) join: connection as: DsDataServer role name: name.
+			  connection patience: self class timeLimit.
+			  connection ]
+]
+
+{ #category : 'private' }
+DsDataFetcher >> forget: aPlace [
+
+	(connections removeKey: aPlace ifAbsent: [ nil ]) ifNotNil: [ :connection | connection close ]
+]
+
+{ #category : 'accessing' }
+DsDataFetcher >> places: aDictionary [
+	"For each storage, the addresses and ports of the workers that have it."
+
+	places := aDictionary
+]
+
+{ #category : 'operations' }
+DsDataFetcher >> read: aPath of: aStorage from: position size: size [
+
+	(places at: aStorage ifAbsent: [ #(  ) ]) do: [ :place |
+			(self ask: place for: {
+					 aPath.
+					 position.
+					 size }) ifNotNil: [ :bytes | ^ bytes ] ].
+	^ nil
+]
+
+{ #category : 'initialization' }
+DsDataFetcher >> setSecret: aSecret name: aString [
+
+	secret := aSecret.
+	name := aString.
+	places := Dictionary new.
+	connections := Dictionary new
+]

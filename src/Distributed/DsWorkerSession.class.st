@@ -11,10 +11,19 @@ Class {
 
 { #category : 'accessing' }
 DsWorkerSession class >> handlersOfTheCopiedImage [
-	"What a worker must not start again: the command line is not for it, it has no display, and the servers, the change log and the clipboard are those of the image that was copied."
+	"What a worker must not start again: the command line is not for it, it has no display, and the servers, the change log and the clipboard are those of the image that was copied. Pharo 13 registers BasicCommandLineHandler, later versions commandLineHandler."
 
-	^ #( commandLineHandler EventManager UIManager AbstractWorldRenderer OSWindowDriver Clipboard OmStoreFactory ZnServer MCGitBasedNetworkRepository
-	     MCGitHubRepository )
+	^ #( commandLineHandler BasicCommandLineHandler EventManager UIManager AbstractWorldRenderer OSWindowDriver Clipboard OmStoreFactory
+	     ZnServer MCGitBasedNetworkRepository MCGitHubRepository )
+]
+
+{ #category : 'private' }
+DsWorkerSession >> idOf: aSessionHandler [
+	"Pharo 13 spells the message handledId."
+
+	^ aSessionHandler perform: ((aSessionHandler respondsTo: #handlerId)
+			   ifTrue: [ #handlerId ]
+			   ifFalse: [ #handledId ])
 ]
 
 { #category : 'private - running' }
@@ -27,5 +36,5 @@ DsWorkerSession >> runStartup: isImageStarting [
 DsWorkerSession >> workerStartupList [
 
 	^ manager systemCategory prioritizedList , manager networkCategory prioritizedList reject: [ :each |
-		  self class handlersOfTheCopiedImage includes: each handlerId ]
+		  self class handlersOfTheCopiedImage includes: (self idOf: each) ]
 ]

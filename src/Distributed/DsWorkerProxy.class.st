@@ -28,7 +28,8 @@ Class {
 		'programs',
 		'isOutdated',
 		'taskCount',
-		'peakMemory'
+		'peakMemory',
+		'mustCompare'
 	],
 	#category : 'Distributed-Pool',
 	#package : 'Distributed',
@@ -107,6 +108,27 @@ DsWorkerProxy >> giveUp [
 ]
 
 { #category : 'testing' }
+DsWorkerProxy >> hasEnded [
+	"Of a worker of another machine, only the network tells."
+
+	^ process isNotNil and: [ process isRunning not ]
+]
+
+{ #category : 'testing' }
+DsWorkerProxy >> isCopy [
+	"Whether the worker was started from a copy of this image."
+
+	^ self isLocal and: [ (description includesKey: #packages) not ]
+]
+
+{ #category : 'testing' }
+DsWorkerProxy >> isFree [
+	"Whether a task can be given to it."
+
+	^ self isIdle and: [ isOutdated not and: [ mustCompare not ] ]
+]
+
+{ #category : 'testing' }
 DsWorkerProxy >> isGone [
 
 	^ state = #gone
@@ -157,6 +179,19 @@ DsWorkerProxy >> memory [
 	^ memory
 ]
 
+{ #category : 'testing' }
+DsWorkerProxy >> mustCompare [
+	"Whether nobody has looked yet if the worker has the code that this image has now."
+
+	^ mustCompare
+]
+
+{ #category : 'testing' }
+DsWorkerProxy >> mustCompare: aBoolean [
+
+	mustCompare := aBoolean
+]
+
 { #category : 'accessing' }
 DsWorkerProxy >> name [
 
@@ -175,6 +210,18 @@ DsWorkerProxy >> needProgram: aProgram [
 DsWorkerProxy >> peakMemory [
 
 	^ peakMemory
+]
+
+{ #category : 'accessing' }
+DsWorkerProxy >> place [
+	"The address and the port where others read what the worker wrote, or nil. Without an address it is on this machine: each worker knows how to reach it."
+
+	| address |
+	address := (self isLocal or: [ receiving remoteAddress first = 127 ]) ifFalse: [ receiving remoteAddress ].
+	^ (self descriptionAt: #dataPort) ifNotNil: [ :port |
+			  {
+				  address.
+				  port } ]
 ]
 
 { #category : 'printing' }
@@ -214,8 +261,10 @@ DsWorkerProxy >> read [
 
 { #category : 'connecting' }
 DsWorkerProxy >> ready: aDictionary [
+	"A worker that is not a copy of this image tells what code it has."
 
 	description := aDictionary.
+	mustCompare := description includesKey: #packages.
 	state := #idle
 ]
 
@@ -226,6 +275,17 @@ DsWorkerProxy >> received: aFrame [
 	aFrame kind = #beat
 		ifTrue: [ self rememberMemory: aFrame object first ]
 		ifFalse: [ pool dispatch: [ pool worker: self sent: aFrame ] ]
+]
+
+{ #category : 'ending' }
+DsWorkerProxy >> refuse: aReason [
+	"Tell the worker why, and give it a moment to read it."
+
+	self send: #quit id: 0 bytes: aReason utf8Encoded.
+	state := #gone.
+	[
+		1 second wait.
+		self giveUp ] forkAt: Processor lowIOPriority named: 'End of ' , name
 ]
 
 { #category : 'private' }
@@ -274,6 +334,7 @@ DsWorkerProxy >> setPool: aPool name: aString process: aProcessOrNil [
 	description := Dictionary new.
 	programs := Set new.
 	isOutdated := false.
+	mustCompare := false.
 	taskCount := 0.
 	memory := 0.
 	peakMemory := 0
@@ -283,6 +344,12 @@ DsWorkerProxy >> setPool: aPool name: aString process: aProcessOrNil [
 DsWorkerProxy >> state [
 
 	^ state
+]
+
+{ #category : 'accessing' }
+DsWorkerProxy >> storage [
+
+	^ self descriptionAt: #storage
 ]
 
 { #category : 'accessing' }

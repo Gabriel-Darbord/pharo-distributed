@@ -38,9 +38,9 @@ DsFrame class >> kindOf: aByte [
 { #category : 'accessing' }
 DsFrame class >> kinds [
 	"The kinds of frames. The place of a kind is its number on the network.
-	Both sides at first: challenge, answer, proof. To a worker: program, forget, task, cancel, quit. From a worker: ready, beat, result, failure, cancelled. Between a reader of stored data and its keeper: fetch, data, missing."
+	Both sides at first: challenge, answer, proof. To a worker: program, forget, task, cancel, places, clean, quit. From a worker: ready, beat, result, failure, cancelled. Between a DsDataFetcher and a DsDataServer: fetch, data, missing."
 
-	^ #( challenge answer proof program forget task cancel quit ready beat result failure cancelled fetch data missing )
+	^ #( challenge answer proof program forget task cancel places clean quit ready beat result failure cancelled fetch data missing )
 ]
 
 { #category : 'accessing' }

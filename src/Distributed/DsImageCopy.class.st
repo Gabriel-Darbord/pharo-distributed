@@ -57,11 +57,12 @@ DsImageCopy >> leaveProcesses [
 { #category : 'private - in the copy' }
 DsImageCopy >> runInCopy [
 
-	self leaveProcesses.
-	DsPool forgetRunning.
-	self startSession.
 	[
-		[ action value ]
+		[
+			self leaveProcesses.
+			DsPool forgetRunning.
+			self startSession.
+			action value ]
 			on: Error
 			do: [ :error | DsWorker print: error ] ] ensure: [ Smalltalk quitPrimitive ]
 ]

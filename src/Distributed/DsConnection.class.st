@@ -15,7 +15,8 @@ Class {
 	#instVars : [
 		'writing',
 		'input',
-		'output'
+		'output',
+		'patience'
 	],
 	#category : 'Distributed-Network',
 	#package : 'Distributed',
@@ -106,7 +107,9 @@ DsConnection >> next: size [
 	result := ByteArray new: size.
 	received := 0.
 	[ received < size ] whileTrue: [
-			count := [ input receiveDataInto: result startingAt: received + 1 ]
+			count := [
+				         patience ifNotNil: [ input waitForDataFor: patience ].
+				         input receiveDataInto: result startingAt: received + 1 ]
 				         on: NetworkError , PrimitiveFailed
 				         do: [ :error | self signalClosed ].
 			count = 0 ifTrue: [ self signalClosed ].
@@ -139,6 +142,13 @@ DsConnection >> nextFrameUpTo: maximumSize [
 DsConnection >> output [
 
 	^ output
+]
+
+{ #category : 'receiving' }
+DsConnection >> patience: secondsOrNil [
+	"How long the other side may send nothing while I wait for a frame. Then the connection counts as closed."
+
+	patience := secondsOrNil
 ]
 
 { #category : 'accessing' }

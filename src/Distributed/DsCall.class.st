@@ -35,7 +35,9 @@ DsCall >> label [
 { #category : 'running' }
 DsCall >> runOn: aWorker [
 
-	^ function valueWithArguments: arguments
+	^ function isSymbol
+		  ifTrue: [ arguments first perform: function withArguments: arguments allButFirst ]
+		  ifFalse: [ function valueWithArguments: arguments ]
 ]
 
 { #category : 'initialization' }

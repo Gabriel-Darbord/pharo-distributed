@@ -97,9 +97,12 @@ DsProcess >> log [
 DsProcess >> logText [
 	"Answer the end of what the process printed."
 
-	^ log exists
-		  ifTrue: [ log contents last: (log size min: 4000) ]
-		  ifFalse: [ '' ]
+	log exists ifFalse: [ ^ '' ].
+	^ self shortened: (log binaryReadStreamDo: [ :stream |
+				   stream position: (stream size - 200000 max: 0).
+				   (ZnCharacterEncoder utf8
+					    beLenient;
+					    yourself) decodeBytes: stream upToEnd ])
 ]
 
 { #category : 'accessing' }
@@ -133,4 +136,22 @@ DsProcess >> setPid: anInteger imageFile: aFileReference log: anotherFileReferen
 	pid := anInteger.
 	imageFile := aFileReference.
 	log := anotherFileReference
+]
+
+{ #category : 'private' }
+DsProcess >> shortened: aText [
+	"A virtual machine that crashes prints the stack of each process and much more. The first lines say what stopped it, and the first stack is that of the process that ran."
+
+	| end |
+	end := aText findString: 'C stack backtrace'.
+	end = 0 ifTrue: [ ^ aText last: (aText size min: 4000) ].
+	^ String streamContents: [ :stream |
+			  | before |
+			  before := (aText first: end - 1) trim.
+			  stream nextPutAll: (before last: (before size min: 2000)).
+			  ((aText allButFirst: end) lines copyAfter: 'All Smalltalk process stacks (active first):') doWithIndex: [ :line :index |
+					  index <= 15 ifTrue: [
+							  stream
+								  lf;
+								  nextPutAll: line ] ] ]
 ]

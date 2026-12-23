@@ -18,7 +18,10 @@ Class {
 		'imageFile',
 		'count',
 		'port',
-		'secret'
+		'secret',
+		'dataAddress',
+		'dataSecret',
+		'hasCopy'
 	],
 	#category : 'Distributed-Pool',
 	#package : 'Distributed',
@@ -43,6 +46,25 @@ DsLauncher class >> memoryOutsideOfOldSpace [
 	^ 80 * 1024 * 1024
 ]
 
+{ #category : 'private' }
+DsLauncher >> configurationOf: aName [
+
+	| configuration |
+	configuration := {
+		                 (#host -> '127.0.0.1').
+		                 (#port -> port).
+		                 (#secret -> secret).
+		                 (#name -> aName).
+		                 (#storage -> directory fullName).
+		                 (#isCopy -> imageFile isNil) } asDictionary.
+	dataSecret ifNotNil: [
+			configuration
+				at: #dataAddress put: dataAddress;
+				at: #dataPort put: 0;
+				at: #dataSecret put: dataSecret ].
+	^ configuration
+]
+
 { #category : 'accessing' }
 DsLauncher >> copyFile [
 
@@ -57,7 +79,23 @@ DsLauncher >> copyImage [
 	old := self copyFile.
 	count := count + 1.
 	(DsImageCopy to: self copyFile onStart: [ DsWorker startFromArguments: Smalltalk arguments ]) write.
+	hasCopy := true.
 	old ensureDelete
+]
+
+{ #category : 'accessing' }
+DsLauncher >> dataAddress: aByteArray secret: aSecret [
+	"The workers let those of other machines read what they wrote, at this address and with this secret."
+
+	dataAddress := aByteArray.
+	dataSecret := aSecret
+]
+
+{ #category : 'operations' }
+DsLauncher >> forgetCopy [
+	"The code of this image has changed: the next worker starts from a new copy."
+
+	hasCopy := false
 ]
 
 { #category : 'accessing' }
@@ -74,7 +112,8 @@ DsLauncher >> setDirectory: aDirectory memory: bytes port: aPort secret: aSecret
 	memory := bytes.
 	port := aPort.
 	secret := aSecret.
-	count := 0
+	count := 0.
+	hasCopy := false
 ]
 
 { #category : 'operations' }
@@ -82,21 +121,15 @@ DsLauncher >> startWorker: aName [
 	"Answer the DsProcess of a new worker, which will connect to the pool."
 
 	| configuration |
-	imageFile isNil & (count = 0) ifTrue: [ self copyImage ].
-	configuration := self
-		                 write: {
-				                 (#host -> '127.0.0.1').
-				                 (#port -> port).
-				                 (#secret -> secret).
-				                 (#name -> aName).
-				                 (#storage -> directory fullName) } asDictionary
-		                 for: aName.
+	(imageFile isNil and: [ hasCopy not ]) ifTrue: [ self copyImage ].
+	configuration := self write: (self configurationOf: aName) for: aName.
 	^ DsProcess
 		  startImage: (imageFile ifNil: [ self copyFile ])
 		  memory: memory - self class memoryOutsideOfOldSpace
 		  arguments: {
 				  DsWorker commandName.
-				  ('--configuration=' , configuration fullName) }
+				  '--configuration'.
+				  configuration fullName }
 		  log: directory / (aName , '.log')
 ]
 

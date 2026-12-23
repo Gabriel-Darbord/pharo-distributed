@@ -16,7 +16,8 @@ Class {
 		'counters',
 		'temporaries',
 		'storage',
-		'name'
+		'name',
+		'fetcher'
 	],
 	#classVars : [
 		'FileNumber'
@@ -46,6 +47,12 @@ DsRun >> atEnd: aBlock [
 	"Evaluate the block when the piece has been read. The steps ask from the last one to the first, and the elements that the end of a step gives go through the steps after it: so the last to ask is the first to end."
 
 	finishers addFirst: aBlock
+]
+
+{ #category : 'files' }
+DsRun >> canReach: aStorage [
+
+	^ fetcher isNotNil and: [ fetcher canReach: aStorage ]
 ]
 
 { #category : 'operations' }
@@ -100,6 +107,13 @@ DsRun >> execute: aBlock [
 			  temporaries do: [ :each | each ensureDelete ] ]
 ]
 
+{ #category : 'accessing' }
+DsRun >> fetcher: aFetcher [
+	"It reads what is in another storage than mine."
+
+	fetcher := aFetcher
+]
+
 { #category : 'operations' }
 DsRun >> finishSteps [
 
@@ -145,9 +159,26 @@ DsRun >> newFile [
 ]
 
 { #category : 'files' }
-DsRun >> readerOf: aPart [
+DsRun >> read: aPart from: position size: size [
+	"From the storage of another worker. Answer nil when it is lost."
 
-	^ self closeAtEnd: (DsPartReader on: aPart in: self)
+	^ fetcher ifNotNil: [
+			  fetcher
+				  read: aPart path
+				  of: aPart storage
+				  from: position
+				  size: size ]
+]
+
+{ #category : 'files' }
+DsRun >> readerOf: aPart [
+	"A file of my own storage is read directly, and another one through its worker."
+
+	| readerClass |
+	readerClass := aPart storage = storage
+		               ifTrue: [ DsPartReader ]
+		               ifFalse: [ DsRemotePartReader ].
+	^ self closeAtEnd: (readerClass on: aPart in: self)
 ]
 
 { #category : 'initialization' }

@@ -14,22 +14,31 @@ Class {
 }
 
 { #category : 'cleaning' }
-DsPoolDirectory class >> abandoned [
+DsPoolDirectory class >> abandonedIn: aParent [
 	"The directories whose process has ended."
 
-	^ self parent directories select: [ :each |
-			  (each basename beginsWith: self prefix) and: [
+	| prefix |
+	prefix := self prefix.
+	^ aParent directories select: [ :each |
+			  (each basename beginsWith: prefix) and: [
 					  | number |
-					  number := ((each basename allButFirst: self prefix size) copyUpTo: $-) asInteger.
+					  number := ((each basename allButFirst: prefix size) copyUpTo: $-) asInteger.
 					  number isNotNil and: [ (DsLibC uniqueInstance isRunning: number) not ] ] ]
 ]
 
 { #category : 'creating' }
 DsPoolDirectory class >> create [
 
+	^ self createIn: FileLocator temp asFileReference
+]
+
+{ #category : 'creating' }
+DsPoolDirectory class >> createIn: aParent [
+
 	| directory |
-	self removeAbandoned.
-	directory := self parent / ('{1}{2}-{3}' format: {
+	aParent ensureCreateDirectory.
+	self removeAbandonedIn: aParent.
+	directory := aParent / ('{1}{2}-{3}' format: {
 			              self prefix.
 			              DsLibC uniqueInstance processId.
 			              (DsHandshake randomBytes: 6) hex }).
@@ -39,22 +48,17 @@ DsPoolDirectory class >> create [
 ]
 
 { #category : 'accessing' }
-DsPoolDirectory class >> parent [
-
-	^ FileLocator temp asFileReference
-]
-
-{ #category : 'accessing' }
 DsPoolDirectory class >> prefix [
+	"With the name of the machine: a directory may be shared by several, and a number of a process says nothing about those of another machine."
 
-	^ 'pharo-distributed-'
+	^ 'pharo-distributed-' , (NetNameResolver localHostName copyUpTo: $.) , '-'
 ]
 
 { #category : 'cleaning' }
-DsPoolDirectory class >> removeAbandoned [
+DsPoolDirectory class >> removeAbandonedIn: aParent [
 
-	self abandoned do: [ :each |
+	(self abandonedIn: aParent) do: [ :each |
 			[ each ensureDeleteAll ]
-				on: FileException
+				on: Error
 				do: [ :error | "It is of another user, who will remove it" ] ]
 ]
