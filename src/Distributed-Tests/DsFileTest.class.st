@@ -110,6 +110,18 @@ DsFileTest >> testFailedWriteLeavesNoFile [
 	self assertEmpty: (directory / 'out') files
 ]
 
+{ #category : 'tests - csv' }
+DsFileTest >> testFieldsThatAreNoNumbers [
+	"A malformed file gives an error, not another number."
+
+	| parser |
+	parser := DsCsvParser on: DsCsvFormat new.
+	#( '.' '-.' '-' '..' '1-2' 'e5' '16r1F' '1_000' '1.5s2' '................' ) do: [ :each |
+		self should: [ parser floatIn: each from: 1 to: each size ] raise: DsError ].
+	#( '.' '-.' '+.' '-' '1.2.3' '1.-5' ) do: [ :each | self should: [ parser decimalIn: each from: 1 to: each size ] raise: DsError ].
+	self assert: (parser decimalIn: '.5' from: 1 to: 2) equals: 0.5s1
+]
+
 { #category : 'tests - text' }
 DsFileTest >> testFileThatGoesAway [
 	"It was there when the job was described. No other task can make it again: the job says it at once."
@@ -129,6 +141,20 @@ DsFileTest >> testFloatsAreThoseThatPharoReads [
 	#( '0.1' '-0.3' '1e22' '123456789.123456789' '5' '-2.5e-3' '99999999999999' '0.00000000000001' )
 	, ((1 to: 500) collect: [ :each | (random nextInteger: 1000000) printString , '.' , (random nextInteger: 10000) printString ])
 		do: [ :each | self assert: (parser floatIn: each from: 1 to: each size) equals: each asNumber asFloat ]
+]
+
+{ #category : 'tests - csv' }
+DsFileTest >> testFloatsOfOtherLanguages [
+
+	| parser |
+	parser := DsCsvParser on: DsCsvFormat new.
+	{
+		('1e+16' -> 1.0e16).
+		('1.5E-3' -> 1.5e-3).
+		('-2E5' -> -2.0e5).
+		('-.5' -> -0.5).
+		('5.' -> 5.0) } do: [ :each | self assert: (parser floatIn: each key from: 1 to: each key size) equals: each value ].
+	#( '1e+' '1e+-5' '1+5' 'e+5' ) do: [ :each | self should: [ parser floatIn: each from: 1 to: each size ] raise: DsError ]
 ]
 
 { #category : 'tests - csv' }

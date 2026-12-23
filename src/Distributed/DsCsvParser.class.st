@@ -68,6 +68,7 @@ DsCsvParser >> decimalIn: aLine from: start to: stop [
 	start > stop ifTrue: [ ^ nil ].
 	point := aLine indexOf: $. startingAt: start.
 	(point = 0 or: [ point > stop ]) ifTrue: [ ^ ScaledDecimal newFromNumber: (self integerIn: aLine from: start to: stop) scale: 0 ].
+	start = stop ifTrue: [ "A point alone" self refuseNumber: (aLine copyFrom: start to: stop) ].
 	number := self integerIn: (aLine copyFrom: start to: point - 1) , (aLine copyFrom: point + 1 to: stop) from: 1 to: stop - start.
 	^ ScaledDecimal newFromNumber: number / (10 raisedTo: stop - point) scale: stop - point
 ]
@@ -93,6 +94,7 @@ DsCsvParser >> floatIn: aLine from: start to: stop [
 				ifFalse: [
 						(digit = -2 and: [ decimals isNil ]) ifFalse: [ ^ self otherFloatIn: aLine from: start to: stop ].
 						decimals := stop - each ] ].
+	(decimals isNotNil and: [ index = stop ]) ifTrue: [ "A point alone" self refuseNumber: (aLine copyFrom: start to: stop) ].
 	digits := digits asFloat.
 	(decimals isNil or: [ decimals = 0 ]) ifFalse: [ digits := digits / (self class powersOfTen at: decimals) ].
 	^ isNegative
@@ -122,10 +124,13 @@ DsCsvParser >> integerIn: aLine from: start to: stop [
 
 { #category : 'converting' }
 DsCsvParser >> otherFloatIn: aLine from: start to: stop [
+	"Pharo also reads 16r1F, 1_000 and 1.5s2, which are no numbers of a CSV file, and does not read 1E5 and 1e+16, which other languages write."
 
 	| text stream value |
 	text := aLine copyFrom: start to: stop.
-	stream := text readStream.
+	((text allSatisfy: [ :each | each isDigit or: [ '+-.eE' includes: each ] ]) and: [ (text includesSubstring: '+-') not ])
+		ifFalse: [ self refuseNumber: text ].
+	stream := (text asLowercase copyReplaceAll: 'e+' with: 'e') readStream.
 	value := NumberParser parse: stream onError: [ self refuseNumber: text ].
 	stream atEnd ifFalse: [ self refuseNumber: text ].
 	^ value asFloat
