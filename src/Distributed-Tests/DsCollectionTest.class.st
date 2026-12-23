@@ -149,7 +149,7 @@ DsCollectionTest >> testFirstComputesNoMoreThanItNeeds [
 				 ifTrue: [ Error signal ]
 				 ifFalse: [ each ] ]) first: 2.
 	job := pool jobs last.
-	self assert: (job stages last results count: [ :each | each isNotNil ]) equals: 1
+	self assert: job stages last doneCount equals: 1
 ]
 
 { #category : 'tests - steps' }

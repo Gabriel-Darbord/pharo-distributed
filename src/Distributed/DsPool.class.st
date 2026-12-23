@@ -375,6 +375,15 @@ DsPool >> imageFile: aFileReference [
 	imageFile := aFileReference
 ]
 
+{ #category : 'jobs' }
+DsPool >> inBackground: aBlock [
+	"Evaluate the block in a process of this image and answer the DsFuture of its value. For a job, when one does not want to wait for it."
+
+	^ DsBackground new
+		  start: aBlock priority: Processor userBackgroundPriority;
+		  yourself
+]
+
 { #category : 'initialization' }
 DsPool >> initialize [
 
@@ -394,6 +403,63 @@ DsPool >> initialize [
 	jobNumber := 0.
 	failedStarts := 0.
 	secondAttempts := 0
+]
+
+{ #category : 'inspector' }
+DsPool >> inspectionJobs: aBuilder [
+
+	<inspectorPresentationOrder: 0 title: 'Jobs'>
+	^ DsUserInterface
+		  tableOf: [ self jobs asArray reversed ]
+		  columns: {
+				  {
+					  'Job'.
+					  [ :job | job number ] }.
+				  {
+					  'State'.
+					  [ :job | job state ] }.
+				  {
+					  'Done'.
+					  [ :job | job progress ].
+					  [ :progress | (progress * 100) truncated printString , ' %' ] }.
+				  (DsJobReport seconds: [ :job | job seconds ] titled: 'Time').
+				  {
+					  'Stages'.
+					  [ :job | job stages size ] }.
+				  {
+					  'Began'.
+					  [ :job | job startedAt ].
+					  [ :date | date asTime print24 ] }.
+				  {
+					  'From'.
+					  [ :job | job stages first label ] } }
+		  for: self newestJob
+		  builder: aBuilder
+]
+
+{ #category : 'inspector' }
+DsPool >> inspectionWorkers: aBuilder [
+
+	<inspectorPresentationOrder: 1 title: 'Workers'>
+	^ DsUserInterface
+		  tableOf: [ self workers asArray ]
+		  columns: {
+				  {
+					  'Worker'.
+					  [ :worker | worker name ] }.
+				  {
+					  'State'.
+					  [ :worker | worker state ] }.
+				  {
+					  'Tasks'.
+					  [ :worker | worker taskCount ] }.
+				  (DsJobReport bytes: [ :worker | worker memory ] titled: 'Memory').
+				  (DsJobReport bytes: [ :worker | worker peakMemory ] titled: 'Most memory').
+				  {
+					  'Place'.
+					  [ :worker | worker place ] } }
+		  for: self newestJob
+		  builder: aBuilder
 ]
 
 { #category : 'testing' }
@@ -536,6 +602,14 @@ DsPool >> memoryLimit: bytes [
 DsPool >> newId [
 
 	^ nextId := nextId + 1 \\ (1 << 32)
+]
+
+{ #category : 'inspector' }
+DsPool >> newestJob [
+
+	| current |
+	current := self jobs.
+	^ current ifNotEmpty: [ current last ] ifEmpty: [ nil ]
 ]
 
 { #category : 'private' }

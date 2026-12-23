@@ -23,7 +23,8 @@ Class {
 		'output',
 		'node',
 		'stagesOfExchanges',
-		'label'
+		'plan',
+		'state'
 	],
 	#category : 'Distributed-Jobs',
 	#package : 'Distributed',
@@ -85,13 +86,16 @@ DsJob >> cancel [
 
 { #category : 'private' }
 DsJob >> close [
-	"Leave nothing behind: no task that still runs, no program in the workers, no file."
+	"Leave nothing behind: no task that still runs, no program in the workers, no file, no data here."
 
 	endedAt := DateAndTime now.
 	futures do: [ :each | each isDone ifFalse: [ each cancel ] ].
 	futures := IdentitySet new.
 	stages do: [ :each | each program ifNotNil: [ :program | pool forgetProgram: program ] ].
-	pool removeFilesOf: self
+	pool removeFilesOf: self.
+	plan := self plan.
+	stages do: [ :each | each close ].
+	node := output := bounds := stagesOfExchanges := nil
 ]
 
 { #category : 'private' }
@@ -99,7 +103,7 @@ DsJob >> complete: aStage [
 
 	[
 		self advance: aStage.
-		aStage isComplete ] whileFalse: [ self handle: events next ]
+		aStage isComplete ] whileFalse: [ self handle: self nextEvent ]
 ]
 
 { #category : 'accessing' }
@@ -107,6 +111,13 @@ DsJob >> directoryName [
 	"The directory of my files in each storage."
 
 	^ 'job-' , number printString
+]
+
+{ #category : 'private' }
+DsJob >> endWell: aValue [
+
+	state := 'done'.
+	^ aValue
 ]
 
 { #category : 'accessing' }
@@ -121,7 +132,13 @@ DsJob >> execute: aBlock [
 
 	number := pool addJob: self.
 	startedAt := DateAndTime now.
-	^ aBlock ensure: [ self close ]
+	state := 'running'.
+	^ [ DsUserInterface showing: self while: [ self endWell: aBlock value ] ] ensure: [
+			  state = 'running' ifTrue: [
+					  state := isCancelled
+						           ifTrue: [ 'cancelled' ]
+						           ifFalse: [ 'failed' ] ].
+			  self close ]
 ]
 
 { #category : 'private' }
@@ -142,6 +159,60 @@ DsJob >> handle: anEvent [
 				path: details third
 				for: stage
 				because: future ]
+]
+
+{ #category : 'inspector' }
+DsJob >> inspectionReport: aBuilder [
+
+	<inspectorPresentationOrder: 2 title: 'Report'>
+	^ aBuilder newText
+		  text: self report;
+		  beNotEditable;
+		  yourself
+]
+
+{ #category : 'inspector' }
+DsJob >> inspectionStages: aBuilder [
+
+	<inspectorPresentationOrder: 0 title: 'Stages'>
+	^ DsUserInterface
+		  tableOf: [ stages asArray ]
+		  columns: {
+				  {
+					  'Stage'.
+					  [ :stage | stage number ] }.
+				  {
+					  'State'.
+					  [ :stage | stage state ] }.
+				  {
+					  'Tasks'.
+					  [ :stage |
+						  '{1}/{2}' format: {
+								  stage doneCount.
+								  stage taskCount } ] }.
+				  (DsJobReport seconds: [ :stage | stage seconds ] titled: 'Time').
+				  {
+					  'Rows in'.
+					  [ :stage | stage counters rowsRead ] }.
+				  {
+					  'Rows out'.
+					  [ :stage | stage counters rowsWritten ] }.
+				  (DsJobReport bytes: [ :stage | stage counters bytesRead ] titled: 'Read').
+				  (DsJobReport bytes: [ :stage | stage counters bytesWritten ] titled: 'Written').
+				  (DsJobReport bytes: [ :stage | stage counters bytesSpilled ] titled: 'Spilled').
+				  (DsJobReport seconds: [ :stage | stage slowestTask ifNotNil: [ :task | task seconds ] ] titled: 'Slowest task').
+				  {
+					  'From'.
+					  [ :stage | stage label ] } }
+		  for: self
+		  builder: aBuilder
+]
+
+{ #category : 'inspector' }
+DsJob >> inspectionTasks: aBuilder [
+
+	<inspectorPresentationOrder: 1 title: 'Tasks'>
+	^ DsStage tableOf: [ stages flatCollect: [ :each | each tasks ] as: Array ] for: self builder: aBuilder
 ]
 
 { #category : 'testing' }
@@ -168,6 +239,14 @@ DsJob >> missingDataOf: anError [
 	^ anError distributedDetails ifNotNil: [ :details | (details isArray and: [ details first = #missingData ]) ifTrue: [ details ] ]
 ]
 
+{ #category : 'private' }
+DsJob >> nextEvent [
+	"Wait for the end of a task. The windows must not wait with me."
+
+	DsUserInterface isWaiting ifTrue: [ DsUserInterface liveUntil: [ events isEmpty not ] ].
+	^ events next
+]
+
 { #category : 'accessing' }
 DsJob >> number [
 
@@ -183,7 +262,7 @@ DsJob >> pieceCount [
 	last want: #(  ).
 	[
 		self advance: last.
-		last isPrepared ] whileFalse: [ self handle: events next ].
+		last isPrepared ] whileFalse: [ self handle: self nextEvent ].
 	^ last pieces size
 ]
 
@@ -191,7 +270,8 @@ DsJob >> pieceCount [
 DsJob >> plan [
 	"Answer the text of #plan of a DsCollection."
 
-	^ String streamContents: [ :stream | stages do: [ :each | each printPlanOn: stream in: self ] separatedBy: [ stream cr ] ]
+	^ plan ifNil: [
+		  String streamContents: [ :stream | stages do: [ :each | each printPlanOn: stream in: self ] separatedBy: [ stream cr ] ] ]
 ]
 
 { #category : 'accessing' }
@@ -210,8 +290,26 @@ DsJob >> printOn: aStream [
 				print: number;
 				nextPutAll: ', ' ].
 	aStream
+		nextPutAll: self state;
+		nextPutAll: ', ';
 		print: stages size;
-		nextPutAll: ' stages)'
+		nextPutAll: (stages size = 1
+				 ifTrue: [ ' stage)' ]
+				 ifFalse: [ ' stages)' ])
+]
+
+{ #category : 'accessing' }
+DsJob >> progress [
+	"From 0 to 1: how much of the tasks is done. A stage counts as much as another."
+
+	^ (stages inject: 0 into: [ :sum :each | sum + each progress ]) / stages size
+]
+
+{ #category : 'printing' }
+DsJob >> report [
+	"Answer a text with the time and the sizes of each stage, and its slowest task."
+
+	^ (DsJobReport on: self) text
 ]
 
 { #category : 'operations' }
@@ -221,6 +319,13 @@ DsJob >> run [
 	^ self execute: [
 			  self complete: stages last.
 			  stages last values ]
+]
+
+{ #category : 'accessing' }
+DsJob >> seconds [
+	"How long I ran, up to now when I still do, or nil."
+
+	^ startedAt ifNotNil: [ ((endedAt ifNil: [ DateAndTime now ]) - startedAt) asMilliSeconds / 1000.0 ]
 ]
 
 { #category : 'initialization' }
@@ -257,6 +362,13 @@ DsJob >> startedAt [
 	^ startedAt
 ]
 
+{ #category : 'accessing' }
+DsJob >> state [
+	"'waiting', 'running', 'done', 'failed' or 'cancelled'."
+
+	^ state ifNil: [ 'waiting' ]
+]
+
 { #category : 'private' }
 DsJob >> submit: index of: aStage [
 
@@ -274,8 +386,9 @@ DsJob >> submit: index of: aStage [
 	task program: aStage program.
 	task timeLimit: pool taskTimeLimit.
 	task lateness: [ :seconds | aStage isLate: seconds ].
-	future := futures add: (pool submitTask: task).
-	aStage taskStarted: index.
+	future := futures add: task future.
+	pool submitTask: task.
+	aStage task: task startedAt: index.
 	future whenDone: [ :ended |
 			events nextPut: {
 					aStage.

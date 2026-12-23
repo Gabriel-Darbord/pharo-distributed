@@ -141,6 +141,7 @@ DsFuture >> valueWithin: aDuration [
 { #category : 'waiting' }
 DsFuture >> wait [
 
+	DsUserInterface isWaiting ifTrue: [ DsUserInterface liveUntil: [ self isDone ] ].
 	done wait.
 	done signal
 ]

@@ -16,7 +16,8 @@ Class {
 		'attempts',
 		'losses',
 		'label',
-		'lateness'
+		'lateness',
+		'workerNames'
 	],
 	#category : 'Distributed-Tasks',
 	#package : 'Distributed',
@@ -35,6 +36,7 @@ DsTask class >> work: anObject [
 { #category : 'attempts' }
 DsTask >> addAttempt: anAttempt [
 
+	workerNames := workerNames copyWith: anAttempt worker name.
 	attempts add: anAttempt
 ]
 
@@ -135,7 +137,8 @@ DsTask >> setBytes: aByteArray label: aString [
 	label := aString.
 	future := DsFuture new.
 	attempts := OrderedCollection new.
-	losses := OrderedCollection new
+	losses := OrderedCollection new.
+	workerNames := #(  )
 ]
 
 { #category : 'accessing' }
@@ -149,4 +152,11 @@ DsTask >> timeLimit: aDuration [
 	"How long one attempt may run, or nil. The time in the queue does not count."
 
 	timeLimit := aDuration
+]
+
+{ #category : 'attempts' }
+DsTask >> workerNames [
+	"The names of the workers that ran me, in the order they began."
+
+	^ workerNames
 ]

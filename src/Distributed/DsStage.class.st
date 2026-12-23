@@ -18,7 +18,11 @@ Class {
 		'endedAt',
 		'losses',
 		'inFlight',
-		'durations'
+		'durations',
+		'records',
+		'label',
+		'taskCount',
+		'state'
 	],
 	#category : 'Distributed-Jobs',
 	#package : 'Distributed',
@@ -34,17 +38,70 @@ DsStage class >> node: aNode output: anOutput [
 		  yourself
 ]
 
+{ #category : 'inspector' }
+DsStage class >> tableOf: aBlock for: aJob builder: aBuilder [
+	"Answer a table of the tasks that the block answers, the slowest first."
+
+	^ DsUserInterface
+		  tableOf: [ aBlock value sort: [ :one :other | (one seconds ifNil: [ 0 ]) >= (other seconds ifNil: [ 0 ]) ] ]
+		  columns: {
+				  {
+					  'Task'.
+					  [ :task | task name ] }.
+				  {
+					  'State'.
+					  [ :task | task state ] }.
+				  (DsJobReport seconds: [ :task | task seconds ] titled: 'Time').
+				  {
+					  'Worker'.
+					  [ :task | ' then ' join: task workerNames ] }.
+				  {
+					  'Rows in'.
+					  [ :task | task counters ifNotNil: [ :counters | counters rowsRead ] ] }.
+				  {
+					  'Rows out'.
+					  [ :task | task counters ifNotNil: [ :counters | counters rowsWritten ] ] }.
+				  (DsJobReport bytes: [ :task | task counters ifNotNil: [ :counters | counters memory ] ] titled: 'Memory').
+				  {
+					  'Piece'.
+					  [ :task | task label ] } }
+		  for: aJob
+		  builder: aBuilder
+]
+
 { #category : 'accessing' }
 DsStage >> branches [
 
 	^ branches
 ]
 
+{ #category : 'operations' }
+DsStage >> close [
+	"The job is over. Keep what tells of it, and let go of the data: a pool remembers its last jobs."
+
+	taskCount := self taskCount.
+	state := self isComplete
+		         ifTrue: [ 'done' ]
+		         ifFalse: [ startedAt ifNil: [ 'not run' ] ifNotNil: [ 'stopped' ] ].
+	(startedAt isNotNil and: [ endedAt isNil ]) ifTrue: [ endedAt := DateAndTime now ].
+	records do: [ :each | each end: 'stopped' ].
+	branches := #(  ).
+	pieces := output := program := nil.
+	results ifNotNil: [ results do: [ :each | each ifNotNil: [ each forgetValue ] ] ]
+]
+
 { #category : 'accessing' }
 DsStage >> counters [
 	"What my tasks did up to now."
 
-	^ (results select: [ :each | each isNotNil ]) inject: DsCounters new into: [ :sum :each | sum + each counters ]
+	^ self tasks inject: DsCounters new into: [ :sum :each | each counters ifNil: [ sum ] ifNotNil: [ :counters | sum + counters ] ]
+]
+
+{ #category : 'accessing' }
+DsStage >> doneCount [
+	"How many results are there."
+
+	^ results ifNil: [ 0 ] ifNotNil: [ results count: [ :each | each isNotNil ] ]
 ]
 
 { #category : 'accessing' }
@@ -79,6 +136,13 @@ DsStage >> hasLostTooMuch [
 	^ losses > (results size * 5)
 ]
 
+{ #category : 'inspector' }
+DsStage >> inspectionTasks: aBuilder [
+
+	<inspectorPresentationOrder: 0 title: 'Tasks'>
+	^ self class tableOf: [ self tasks asArray ] for: nil builder: aBuilder
+]
+
 { #category : 'testing' }
 DsStage >> isComplete [
 
@@ -102,10 +166,26 @@ DsStage >> isPrepared [
 ]
 
 { #category : 'accessing' }
+DsStage >> label [
+	"What I read."
+
+	^ label
+]
+
+{ #category : 'accessing' }
 DsStage >> losses [
 	"How many results were lost after they had been made."
 
 	^ losses
+]
+
+{ #category : 'accessing' }
+DsStage >> middleSeconds [
+	"How long the task in the middle ran, when they stand in the order of their time."
+
+	| seconds |
+	seconds := (self tasks collect: [ :each | each seconds ]) select: [ :each | each isNotNil ].
+	^ seconds ifNotEmpty: [ seconds sorted at: seconds size + 1 // 2 ] ifEmpty: [ nil ]
 ]
 
 { #category : 'accessing' }
@@ -176,6 +256,22 @@ DsStage >> printCountOf: anInteger named: aString on: aStream [
 ]
 
 { #category : 'printing' }
+DsStage >> printOn: aStream [
+
+	super printOn: aStream.
+	aStream
+		nextPut: $(;
+		print: number;
+		nextPutAll: ', ';
+		nextPutAll: self state;
+		nextPutAll: ', ';
+		print: self doneCount;
+		nextPutAll: ' of ';
+		print: self taskCount;
+		nextPutAll: ' tasks)'
+]
+
+{ #category : 'printing' }
 DsStage >> printPlanOn: aStream in: aJob [
 
 	aStream
@@ -219,8 +315,21 @@ DsStage >> program: aProgram [
 ]
 
 { #category : 'accessing' }
+DsStage >> progress [
+	"From 0 to 1. The tasks that nobody wants do not count."
+
+	| count |
+	self state = 'done' ifTrue: [ ^ 1 ].
+	count := wanted ifNil: [ self taskCount ] ifNotNil: [ wanted size ].
+	^ count = 0
+		  ifTrue: [ 0 ]
+		  ifFalse: [ self doneCount / count min: 1 ]
+]
+
+{ #category : 'accessing' }
 DsStage >> resultAt: index put: aResult [
 
+	(records at: index) endWith: aResult counters.
 	inFlight remove: index ifAbsent: [ ].
 	results at: index put: aResult.
 	durations := durations copyWith: aResult counters milliseconds / 1000.0.
@@ -233,20 +342,61 @@ DsStage >> results [
 	^ results
 ]
 
+{ #category : 'accessing' }
+DsStage >> seconds [
+	"How long I ran, up to now when I still do, or nil."
+
+	^ startedAt ifNotNil: [ ((endedAt ifNil: [ DateAndTime now ]) - startedAt) asMilliSeconds / 1000.0 ]
+]
+
 { #category : 'initialization' }
 DsStage >> setBranches: anArray output: anOutput [
 
 	branches := anArray.
 	output := anOutput.
 	inFlight := Set new.
+	records := OrderedDictionary new.
+	label := ', ' join: (branches collect: [ :each | each leaf label ]).
 	durations := #(  ).
 	losses := 0
 ]
 
-{ #category : 'printing' }
+{ #category : 'accessing' }
+DsStage >> slowestTask [
+	"The one that ran for the longest time, or nil before one has ended."
+
+	| ended |
+	ended := self tasks select: [ :each | each counters isNotNil ].
+	^ ended ifNotEmpty: [ ended detectMax: [ :each | each seconds ] ] ifEmpty: [ nil ]
+]
+
+{ #category : 'accessing' }
+DsStage >> state [
+	"'waiting', 'running' or 'done'. When the job has ended: 'done', 'stopped' or 'not run'."
+
+	state ifNotNil: [ ^ state ].
+	startedAt ifNil: [ ^ 'waiting' ].
+	^ self isComplete
+		  ifTrue: [ 'done' ]
+		  ifFalse: [ 'running' ]
+]
+
+{ #category : 'operations' }
+DsStage >> task: aTask startedAt: index [
+
+	records at: index put: (DsTaskRecord
+			 stage: number
+			 index: index
+			 label: (pieces at: index) value label
+			 task: aTask).
+	inFlight add: index
+]
+
+{ #category : 'accessing' }
 DsStage >> taskCount [
 	"How many tasks I have. Before what I read is there, a sort may still need fewer."
 
+	taskCount ifNotNil: [ ^ taskCount ].
 	^ pieces ifNil: [ branches inject: 0 into: [ :sum :each | sum + each leaf partitionCount ] ] ifNotNil: [ pieces size ]
 ]
 
@@ -254,13 +404,15 @@ DsStage >> taskCount [
 DsStage >> taskEnded: index [
 	"It ended without a result."
 
+	(records at: index) end: 'failed'.
 	inFlight remove: index ifAbsent: [ ]
 ]
 
-{ #category : 'operations' }
-DsStage >> taskStarted: index [
+{ #category : 'accessing' }
+DsStage >> tasks [
+	"What is known of each task that was given to the pool, in the order of the pieces."
 
-	inFlight add: index
+	^ records values sort: [ :one :other | one index <= other index ]
 ]
 
 { #category : 'accessing' }

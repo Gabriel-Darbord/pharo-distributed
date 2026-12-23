@@ -222,6 +222,17 @@ DsCollection >> injectByKey: anObject into: aBlock combine: anotherBlock [
 		  combiner: (DsFolder zero: anObject adding: aBlock merging: anotherBlock)
 ]
 
+{ #category : 'inspector' }
+DsCollection >> inspectionPlan: aBuilder [
+	"The elements are not shown: that would run a job."
+
+	<inspectorPresentationOrder: 0 title: 'Plan'>
+	^ aBuilder newText
+		  text: self plan;
+		  beNotEditable;
+		  yourself
+]
+
 { #category : 'testing' }
 DsCollection >> isEmpty [
 

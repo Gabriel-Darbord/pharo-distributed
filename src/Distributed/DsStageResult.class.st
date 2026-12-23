@@ -28,6 +28,14 @@ DsStageResult >> counters [
 	^ counters
 ]
 
+{ #category : 'operations' }
+DsStageResult >> forgetValue [
+	"Somebody has it, or nobody wants it any more."
+
+	bytes := nil.
+	value := nil
+]
+
 { #category : 'initialization' }
 DsStageResult >> setBytes: aByteArray counters: aCounters [
 
