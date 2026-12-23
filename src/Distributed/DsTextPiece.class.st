@@ -74,7 +74,7 @@ DsTextPiece >> label [
 
 	^ String streamContents: [ :stream |
 			  stream
-				  nextPutAll: path;
+				  nextPutAll: path displayString;
 				  nextPutAll: ' from byte ';
 				  print: start ]
 ]

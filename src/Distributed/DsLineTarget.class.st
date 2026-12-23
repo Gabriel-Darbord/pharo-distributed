@@ -30,7 +30,7 @@ DsLineTarget >> finish [
 	run close: stream.
 	run keep: file.
 	run counters rowsWritten: count.
-	^ file fullName
+	^ file basename
 ]
 
 { #category : 'operations' }

@@ -22,12 +22,14 @@ BaselineOfDistributed >> baseline: spec [
 	spec for: #common do: [
 			spec
 				package: 'Distributed';
+				package: 'Distributed-Hadoop' with: [ spec requires: #( 'Distributed' ) ];
 				package: 'Distributed-Benchmarks' with: [ spec requires: #( 'Distributed' ) ];
 				package: 'Distributed-Checks' with: [ spec requires: #( 'Distributed' ) ];
-				package: 'Distributed-Tests' with: [ spec requires: #( 'Distributed' ) ].
+				package: 'Distributed-Tests' with: [ spec requires: #( 'Distributed' ) ];
+				package: 'Distributed-Hadoop-Tests' with: [ spec requires: #( 'Distributed-Hadoop' ) ].
 			spec
-				group: 'default' with: #( 'Distributed' );
-				group: 'tests' with: #( 'Distributed-Tests' );
+				group: 'default' with: #( 'Distributed' 'Distributed-Hadoop' );
+				group: 'tests' with: #( 'Distributed-Tests' 'Distributed-Hadoop-Tests' );
 				group: 'benchmarks' with: #( 'Distributed-Benchmarks' );
 				group: 'checks' with: #( 'Distributed-Checks' );
 				group: 'all' with: #( 'default' 'tests' 'benchmarks' 'checks' ) ]

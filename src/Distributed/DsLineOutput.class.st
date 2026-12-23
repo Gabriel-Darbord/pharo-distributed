@@ -13,10 +13,11 @@ Class {
 }
 
 { #category : 'instance creation' }
-DsLineOutput class >> directory: aString [
+DsLineOutput class >> directory: aLocation [
+	"What a FileReference answers to #distributedLocation."
 
 	^ self new
-		  setDirectory: aString;
+		  setDirectory: aLocation;
 		  yourself
 ]
 
@@ -32,13 +33,13 @@ DsLineOutput >> createFileFor: aRun [
 { #category : 'accessing' }
 DsLineOutput >> label [
 
-	^ 'write lines to ' , directory
+	^ 'write lines to ' , directory displayString
 ]
 
 { #category : 'initialization' }
-DsLineOutput >> setDirectory: aString [
+DsLineOutput >> setDirectory: aLocation [
 
-	directory := aString
+	directory := aLocation
 ]
 
 { #category : 'accessing' }

@@ -446,20 +446,21 @@ DsPool >> linesOf: aPath encoding: aString [
 DsPool >> linesOf: aPath encoding: anEncoding skippingFirst: skipsFirst [
 
 	| file files pieceSize pieces |
-	file := aPath asFileReference absolutePath asFileReference.
+	file := aPath asFileReference asAbsolute.
 	file exists ifFalse: [ DsError signal: 'There is no file ' , file fullName ].
 	files := file isDirectory
 		         ifTrue: [
 		         (file files reject: [ :each | '._' includes: each basename first ]) sorted: [ :a :b | a basename <= b basename ] ]
 		         ifFalse: [ { file } ].
-	pieceSize := self pieceSizeFor: (files sum: [ :each | each size ]).
+	files := files collect: [ :each | each -> each size ].
+	pieceSize := self pieceSizeFor: (files sum: [ :each | each value ]).
 	pieces := files flatCollect: [ :each |
-			          (0 to: each size - 1 by: pieceSize) collect: [ :start |
-					          (DsTextPiece path: each fullName from: start to: start + pieceSize)
+			          (0 to: each value - 1 by: pieceSize) collect: [ :start |
+					          (DsTextPiece path: each key distributedLocation from: start to: start + pieceSize)
 						          encoding: anEncoding;
 						          skipsFirstLine: skipsFirst;
 						          yourself ] ].
-	^ DsCollection pool: self node: (DsSource label: 'lines of ' , file fullName pieces: pieces)
+	^ DsCollection pool: self node: (DsSource label: 'lines of ' , file distributedLocation displayString pieces: pieces)
 ]
 
 { #category : 'settings' }
