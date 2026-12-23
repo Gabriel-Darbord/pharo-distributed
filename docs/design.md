@@ -1,0 +1,80 @@
+# How it works
+
+This page is for those who change the library, or who want to know why it does
+what it does. The comment of each class says more.
+
+## A worker
+
+A worker is a copy of the running image. `DsImageCopy` writes the copy to a file
+without stopping the image, and says what the copy does when it starts. It starts
+no windows and no servers, and keeps none of your processes. So a worker has your
+code by construction, and is there in about a tenth of a second.
+
+`DsLauncher` starts it with a limit on its memory. The worker connects to the
+pool and says that it is ready. Three processes share its work: one reads what
+the pool sends, one sends a sign of life each second, and one runs the task, with
+a lower priority. So a task can be cancelled while it runs.
+
+In the pool, one process changes everything: the dispatcher. The others give it
+blocks to run, so there is no lock.
+
+Virtual machines look at their sockets only when the image has nothing to do.
+`DsSocketPoller` lets the image do nothing for a moment, again and again, so that
+a computation in your image does not hold up the workers.
+
+## What is sent
+
+Tasks, results and records are bytes. Fuel writes most objects. Arrays of simple
+records have a format of their own, `DsRecordWriter`, which writes them by
+columns and is much faster. [Measurements](measurements.md) says how much.
+
+`DsBlockCheck` reads the code of each block before it leaves. A block that is
+right here and wrong there would be hard to find otherwise.
+
+## A job
+
+A collection is a node that knows the nodes before it. When a result is asked
+for, `DsJob` cuts these nodes in stages. Inside of a stage, each element goes
+through all the steps at once: `collect:` after `select:` makes no collection in
+between.
+
+A stage ends at an exchange, where records change partition. Each task writes one
+file, with a part for each partition of the next stage. The tasks of the next
+stage each read their part of all these files.
+
+- **By hash**, for keys: the partition of a pair comes from the
+  `distributedHash` of its key. With `reduceByKey:` a task combines the values of
+  each key before it writes them.
+- **By range**, for sorts: each task writes sorted runs. A sample of them gives
+  the bounds of the partitions. Each task of the next stage merges what the runs
+  hold between two bounds.
+
+The files are on the disk of the worker that wrote them. A worker of the same
+machine reads them directly. For others, a `DsDataServer` in each worker sends
+them.
+
+## More data than memory
+
+`DsMemory` tells a task when its objects take more than its share. Then it writes
+what it holds to files, cut by another hash, and does each part on its own. A
+part that is still too large is cut again. A sort has only runs, which it merges.
+
+One thing cannot be cut: the values of a single key for `groupByKey`. They must
+fit in the memory of a worker.
+
+## Failures
+
+- A lost task runs again on another worker.
+- When a file is lost with its worker, the task that wrote it runs again, and
+  then the task that wanted to read it.
+- Each attempt has a number. What comes from an attempt that nobody waits for is
+  dropped, and its files are removed.
+- `writeLinesTo:` gives the files their names at the end, so that a failed job
+  leaves none.
+- A worker that loses its pool ends itself, and removes the directory of the
+  pool. If all of them were killed at once, the next pool on the machine removes
+  it.
+
+A partition must give the same elements when it is computed again, or the job can
+mix two versions of it. A block that asks for a random number or for the time
+does not promise that. Neither does a file that changes while the job runs.
