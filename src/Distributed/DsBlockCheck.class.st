@@ -1,0 +1,118 @@
+"
+I read the source of a block and refuse it, with a DsNotSendable, when it would not do in another image what it does here.
+
+	(DsBlockCheck on: [ :each | each * 2 ]) checked
+
+I refuse a block that
+- uses self, super, thisContext or an instance variable: the object it belongs to stays here;
+- returns from its method with ^: the method is not running there;
+- assigns a variable defined outside of it: only the copy of the worker would change.
+
+A block may read the variables defined outside of it. The worker gets their values as they are when the block leaves.
+
+I answer the block without what ties it to its method.
+"
+Class {
+	#name : 'DsBlockCheck',
+	#superclass : 'Object',
+	#instVars : [
+		'block',
+		'declared'
+	],
+	#category : 'Distributed-Sending',
+	#package : 'Distributed',
+	#tag : 'Sending'
+}
+
+{ #category : 'instance creation' }
+DsBlockCheck class >> on: aBlock [
+
+	^ self new
+		  setBlock: aBlock;
+		  yourself
+]
+
+{ #category : 'printing' }
+DsBlockCheck class >> textOf: aBlock [
+	"Answer the source of the block on one line, or its beginning."
+
+	^ (' ' join: (aBlock sourceNode formattedCode substrings: {
+				    Character cr.
+				    Character lf.
+				    Character tab.
+				    Character space })) contractTo: 80
+]
+
+{ #category : 'checking' }
+DsBlockCheck >> checked [
+	"Answer a block that can be sent, or signal DsNotSendable."
+
+	self visit: block sourceNode.
+	^ block outerContext ifNil: [ block ] ifNotNil: [
+			  block copy
+				  outerContext: nil;
+				  receiver: nil;
+				  yourself ]
+]
+
+{ #category : 'private' }
+DsBlockCheck >> refuse: aReason [
+
+	DsNotSendable signal: (String streamContents: [ :stream |
+				 stream
+					 nextPutAll: 'The block ';
+					 nextPutAll: (self class textOf: block);
+					 nextPutAll: ' of ';
+					 print: block compiledBlock method;
+					 space;
+					 nextPutAll: aReason ])
+]
+
+{ #category : 'initialization' }
+DsBlockCheck >> setBlock: aBlock [
+
+	block := aBlock.
+	declared := #(  )
+]
+
+{ #category : 'visiting' }
+DsBlockCheck >> visit: aNode [
+
+	aNode isVariable ifTrue: [ ^ self visitVariable: aNode ].
+	aNode isReturn ifTrue: [ self refuse: 'returns from its method with ^, and that method does not run in the worker' ].
+	aNode isAssignment ifTrue: [ self visitAssignment: aNode ].
+	aNode isBlock ifTrue: [ ^ self visitDeclaring: aNode arguments , aNode body temporaries in: aNode body ].
+	aNode children do: [ :each | self visit: each ]
+]
+
+{ #category : 'visiting' }
+DsBlockCheck >> visitAssignment: aNode [
+
+	| name |
+	name := aNode variable name.
+	(declared includes: name) ifFalse: [
+		self refuse: 'assigns ' , name , ', which is defined outside of the block: only the copy in the worker would change' ]
+]
+
+{ #category : 'visiting' }
+DsBlockCheck >> visitDeclaring: variableNodes in: aNode [
+
+	| before |
+	before := declared.
+	declared := declared , (variableNodes collect: [ :each | each name ]).
+	aNode statements do: [ :each | self visit: each ].
+	declared := before
+]
+
+{ #category : 'visiting' }
+DsBlockCheck >> visitVariable: aNode [
+
+	| name |
+	name := aNode name.
+	(declared includes: name) ifTrue: [ ^ self ].
+	(#( 'self' 'super' 'thisContext' ) includes: name) ifTrue: [
+		self refuse: 'uses ' , name , ', which stays in this image. Put what the block needs in a temporary variable first' ].
+	aNode isInstanceVariable ifTrue: [
+			self refuse:
+				'uses the instance variable ' , name , ' of an object that stays in this image. Put its value in a temporary variable first' ]
+]

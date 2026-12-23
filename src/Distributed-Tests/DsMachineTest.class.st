@@ -1,0 +1,196 @@
+"
+I test workers that join through the network, as those of other machines do. They run on this one, each with a storage of its own, so that all they read from each other goes through the network.
+
+The real check with two machines is in `checks/machines`.
+"
+Class {
+	#name : 'DsMachineTest',
+	#superclass : 'TestCase',
+	#instVars : [
+		'pool',
+		'secret',
+		'directory',
+		'processes'
+	],
+	#category : 'Distributed-Tests-Machines',
+	#package : 'Distributed-Tests',
+	#tag : 'Machines'
+}
+
+{ #category : 'helpers' }
+DsMachineTest >> assertSums: aCollection [
+
+	| expected |
+	expected := (0 to: 9) collect: [ :key | key -> ((1 to: 1000) select: [ :each | each \\ 10 = key ]) sum ].
+	self assertCollection: aCollection asArray hasSameElements: expected
+]
+
+{ #category : 'accessing' }
+DsMachineTest >> defaultTimeLimit [
+
+	^ 90 seconds
+]
+
+{ #category : 'helpers' }
+DsMachineTest >> joinWith: aSecret after: aBlock [
+	"Start a copy of this image that evaluates the block and joins the pool. It tells its code, as an image that is no copy."
+
+	| port image storage |
+	port := pool joinPort.
+	storage := directory.
+	image := directory / ('worker-{1}.image' format: { processes size }).
+	(DsImageCopy to: image onStart: [
+			 aBlock value.
+			 DsWorker
+				 join: '127.0.0.1'
+				 port: port
+				 secret: aSecret
+				 in: storage
+				 dataPort: 0 ]) write.
+	^ processes add: (DsProcess
+			   startImage: image
+			   memory: 512 * 1024 * 1024
+			   arguments: #( 'worker' )
+			   log: directory / (image basename , '.log'))
+]
+
+{ #category : 'running' }
+DsMachineTest >> setUp [
+
+	super setUp.
+	secret := DsHandshake newSecret.
+	processes := OrderedCollection new.
+	directory := DsPoolDirectory create.
+	pool := DsPool new
+		        workerCount: 0;
+		        memoryLimit: 512 * 1024 * 1024;
+		        listenOn: #[ 127 0 0 1 ] port: 0 secret: secret;
+		        start;
+		        yourself
+]
+
+{ #category : 'helpers' }
+DsMachineTest >> startWorkers: count [
+
+	count timesRepeat: [ self joinWith: secret after: [ ] ].
+	pool waitForWorkers: count within: 60 seconds
+]
+
+{ #category : 'helpers' }
+DsMachineTest >> sumsByKey [
+
+	^ ((pool partition: (1 to: 1000) into: 6) collect: [ :each | each \\ 10 -> each ]) reduceByKey: [ :a :b | a + b ]
+]
+
+{ #category : 'running' }
+DsMachineTest >> tearDown [
+
+	pool ifNotNil: [ pool stop ].
+	processes do: [ :each | each kill ].
+	directory ensureDeleteAll.
+	super tearDown
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testExchangeThroughTheNetwork [
+
+	self startWorkers: 2.
+	self assert: (pool workers collect: [ :each | each storage ]) asSet size equals: 2.
+	self assertSums: self sumsByKey.
+	self assert: ((pool partition: (1 to: 1000)) sorted: [ :a :b | a > b ]) asArray equals: (1000 to: 1 by: -1) asArray.
+	self assertEmpty: pool lostWorkers
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testFilesGoWithTheJobAndTheWorker [
+
+	self startWorkers: 2.
+	self assertSums: self sumsByKey.
+	self waitUntil: [
+		(directory directories flatCollect: [ :each | each directories select: [ :job | job basename beginsWith: 'job-' ] ]) isEmpty ].
+	pool stop.
+	self waitUntil: [ (directory directories select: [ :each | each basename beginsWith: 'pharo-distributed-' ]) isEmpty ].
+	self waitUntil: [ processes noneSatisfy: [ :each | each isRunning ] ]
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testLocalAndOtherWorkersTogether [
+
+	pool stop.
+	pool
+		workerCount: 1;
+		start.
+	self startWorkers: 1.
+	pool waitForWorkers: 2 within: 30 seconds.
+	3 timesRepeat: [ self assertSums: self sumsByKey ].
+	pool workers do: [ :each | self assert: each taskCount > 0 ]
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testLostMachine [
+	"What it had written is lost with it, and is done again. Only one task ends its worker: the one that has the key 0."
+
+	| marks |
+	self startWorkers: 2.
+	marks := directory / 'marks'.
+	self assertSums: (self sumsByKey collectPartitions: [ :all |
+				 (marks exists not and: [ all anySatisfy: [ :each | each key = 0 ] ]) ifTrue: [
+						 marks ensureCreateFile.
+						 DsLibC uniqueInstance kill: DsLibC uniqueInstance processId ].
+				 all ]).
+	self assert: pool lostWorkers size equals: 1.
+	self assert: pool jobs last stages first losses > 0
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testPackagesThatMayDiffer [
+
+	pool comparedPackages: [ :name | name = 'Distributed' ].
+	self joinWith: secret after: [ DsMachineTest compile: 'answer ^ 42' classified: 'generated' ].
+	pool waitForWorkers: 1 within: 60 seconds.
+	self assertSums: self sumsByKey
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testPlacesInTheInspector [
+	"An address and a port have no order that every version of Pharo knows: the column sorts their text."
+
+	| column workers |
+	self startWorkers: 2.
+	column := (pool inspectionWorkers: SpPresenter new) columns last.
+	workers := pool workers asArray.
+	workers do: [ :each | self assert: (column readObject: each) equals: 'this machine:' , each place second printString ].
+	self assert: (workers sorted: column sortFunction) equals: (workers sorted: [ :a :b | a placeText <= b placeText ])
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testWorkerWithOtherCode [
+
+	| worker |
+	worker := self joinWith: secret after: [ DsMachineTest compile: 'answer ^ 42' classified: 'generated' ].
+	self waitUntil: [ worker isRunning not ].
+	self assertEmpty: pool workers.
+	self assert: (pool lostWorkers first includesSubstring: 'These packages differ: Distributed-Tests').
+	self assert: (worker logText includesSubstring: 'These packages differ: Distributed-Tests')
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testWorkerWithoutTheSecret [
+
+	| worker |
+	worker := self joinWith: DsHandshake newSecret after: [ ].
+	self waitUntil: [ worker isRunning not ].
+	self assertEmpty: pool workers.
+	self assert: (pool refusals first includesSubstring: 'does not know the secret').
+	self assert: (worker logText includesSubstring: 'DsRefused')
+]
+
+{ #category : 'helpers' }
+DsMachineTest >> waitUntil: aBlock [
+
+	| end |
+	end := Time millisecondClockValue + 60000.
+	[ aBlock value ] whileFalse: [
+			self assert: Time millisecondClockValue < end description: 'It took too long'.
+			20 milliSeconds wait ]
+]

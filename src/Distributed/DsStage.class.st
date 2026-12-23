@@ -1,0 +1,431 @@
+"
+I am a set of tasks that do the same on different pieces, and need nothing from each other. A plan is cut in stages at its exchanges: a stage reads sources or what earlier stages wrote, and writes for a later one, or for the image that asks.
+
+I know which results are there. When the file that holds one of them is lost, the result is missing again and its task runs again.
+"
+Class {
+	#name : 'DsStage',
+	#superclass : 'Object',
+	#instVars : [
+		'number',
+		'branches',
+		'output',
+		'pieces',
+		'wanted',
+		'results',
+		'program',
+		'startedAt',
+		'endedAt',
+		'losses',
+		'inFlight',
+		'durations',
+		'records',
+		'label',
+		'taskCount',
+		'state'
+	],
+	#category : 'Distributed-Jobs',
+	#package : 'Distributed',
+	#tag : 'Jobs'
+}
+
+{ #category : 'instance creation' }
+DsStage class >> node: aNode output: anOutput [
+	"The tasks compute the elements of the node and give them to the output."
+
+	^ self new
+		  setBranches: aNode branches output: anOutput;
+		  yourself
+]
+
+{ #category : 'inspector' }
+DsStage class >> tableOf: aBlock for: aJob builder: aBuilder [
+	"Answer a table of the tasks that the block answers, the slowest first."
+
+	^ DsUserInterface
+		  tableOf: [ aBlock value sort: [ :one :other | (one seconds ifNil: [ 0 ]) >= (other seconds ifNil: [ 0 ]) ] ]
+		  columns: {
+				  {
+					  'Task'.
+					  [ :task | task name ] }.
+				  {
+					  'State'.
+					  [ :task | task state ] }.
+				  (DsJobReport seconds: [ :task | task seconds ] titled: 'Time').
+				  {
+					  'Worker'.
+					  [ :task | ' then ' join: task workerNames ] }.
+				  {
+					  'Rows in'.
+					  [ :task | task counters ifNotNil: [ :counters | counters rowsRead ] ] }.
+				  {
+					  'Rows out'.
+					  [ :task | task counters ifNotNil: [ :counters | counters rowsWritten ] ] }.
+				  (DsJobReport bytes: [ :task | task counters ifNotNil: [ :counters | counters memory ] ] titled: 'Memory').
+				  {
+					  'Piece'.
+					  [ :task | task label ] } }
+		  for: aJob
+		  builder: aBuilder
+]
+
+{ #category : 'accessing' }
+DsStage >> branches [
+
+	^ branches
+]
+
+{ #category : 'operations' }
+DsStage >> close [
+	"The job is over. Keep what tells of it, and let go of the data: a pool remembers its last jobs."
+
+	taskCount := self taskCount.
+	state := self isComplete
+		         ifTrue: [ 'done' ]
+		         ifFalse: [ startedAt ifNil: [ 'not run' ] ifNotNil: [ 'stopped' ] ].
+	(startedAt isNotNil and: [ endedAt isNil ]) ifTrue: [ endedAt := DateAndTime now ].
+	records do: [ :each | each end: 'stopped' ].
+	branches := #(  ).
+	pieces := output := program := nil.
+	results ifNotNil: [ results do: [ :each | each ifNotNil: [ each forgetValue ] ] ]
+]
+
+{ #category : 'accessing' }
+DsStage >> counters [
+	"What my tasks did up to now."
+
+	^ self tasks inject: DsCounters new into: [ :sum :each | each counters ifNil: [ sum ] ifNotNil: [ :counters | sum + counters ] ]
+]
+
+{ #category : 'accessing' }
+DsStage >> doneCount [
+	"How many results are there."
+
+	^ results ifNil: [ 0 ] ifNotNil: [ results count: [ :each | each isNotNil ] ]
+]
+
+{ #category : 'accessing' }
+DsStage >> exchanges [
+	"Answer the exchanges I read from."
+
+	^ (branches collect: [ :each | each leaf ] as: IdentitySet) select: [ :each | each isExchange ]
+]
+
+{ #category : 'operations' }
+DsStage >> forget: aStorage path: aPathOrNil [
+	"The file is lost, or all that was in the storage. The results that were there are missing again."
+
+	results ifNil: [ ^ self ].
+	results doWithIndex: [ :each :index |
+			(each isNotNil and: [ each value storage = aStorage and: [ aPathOrNil isNil or: [ each value path = aPathOrNil ] ] ]) ifTrue: [
+					results at: index put: nil.
+					losses := losses + 1 ] ]
+]
+
+{ #category : 'operations' }
+DsStage >> forgetPieces [
+	"Some of what I read was lost and will be in other files."
+
+	pieces := nil
+]
+
+{ #category : 'testing' }
+DsStage >> hasLostTooMuch [
+	"Results that are lost again and again have a reason that running once more does not remove."
+
+	^ losses > (results size * 5)
+]
+
+{ #category : 'inspector' }
+DsStage >> inspectionTasks: aBuilder [
+
+	<inspectorPresentationOrder: 0 title: 'Tasks'>
+	^ self class tableOf: [ self tasks asArray ] for: nil builder: aBuilder
+]
+
+{ #category : 'testing' }
+DsStage >> isComplete [
+
+	^ pieces isNotNil and: [ wanted allSatisfy: [ :each | (results at: each) isNotNil ] ]
+]
+
+{ #category : 'testing' }
+DsStage >> isLate: seconds [
+	"A task is late when half of the others have ended and it takes three times as long as the middle one of them. The pool asks from a process of its own: nothing here changes what I hold."
+
+	| ended |
+	ended := durations.
+	(seconds > 2 and: [ ended isNotEmpty and: [ ended size * 2 >= wanted size ] ]) ifFalse: [ ^ false ].
+	^ seconds > (3 * (ended sorted at: ended size + 1 // 2))
+]
+
+{ #category : 'testing' }
+DsStage >> isPrepared [
+
+	^ pieces isNotNil
+]
+
+{ #category : 'accessing' }
+DsStage >> label [
+	"What I read."
+
+	^ label
+]
+
+{ #category : 'accessing' }
+DsStage >> losses [
+	"How many results were lost after they had been made."
+
+	^ losses
+]
+
+{ #category : 'accessing' }
+DsStage >> middleSeconds [
+	"How long the task in the middle ran, when they stand in the order of their time."
+
+	| seconds |
+	seconds := (self tasks collect: [ :each | each seconds ]) select: [ :each | each isNotNil ].
+	^ seconds ifNotEmpty: [ seconds sorted at: seconds size + 1 // 2 ] ifEmpty: [ nil ]
+]
+
+{ #category : 'accessing' }
+DsStage >> missing [
+	"Answer the indexes of the wanted pieces that have no result and that no task computes."
+
+	^ wanted select: [ :each | (results at: each) isNil and: [ (inFlight includes: each) not ] ]
+]
+
+{ #category : 'accessing' }
+DsStage >> number [
+
+	^ number
+]
+
+{ #category : 'accessing' }
+DsStage >> number: anInteger [
+
+	number := anInteger
+]
+
+{ #category : 'accessing' }
+DsStage >> output [
+
+	^ output
+]
+
+{ #category : 'accessing' }
+DsStage >> pieces [
+
+	^ pieces
+]
+
+{ #category : 'operations' }
+DsStage >> prepareIn: aJob [
+	"Ask for the pieces: what I read is there. Again when something was lost, since the files are others then. A sort compares elements to make its pieces, so the block of the user may fail here: then I hold no pieces."
+
+	| found |
+	found := OrderedCollection new.
+	branches doWithIndex: [ :branch :index | (branch leaf piecesIn: aJob) do: [ :each | found add: index -> each ] ].
+	results ifNil: [
+			results := Array new: found size.
+			startedAt := DateAndTime now ].
+	wanted ifNil: [ wanted := 1 to: found size ].
+	pieces := found
+]
+
+{ #category : 'printing' }
+DsStage >> printBranch: aBranch on: aStream [
+
+	aStream
+		tab;
+		nextPutAll: aBranch leaf label;
+		cr.
+	aBranch steps do: [ :each |
+			aStream
+				tab;
+				nextPutAll: each label;
+				cr ]
+]
+
+{ #category : 'printing' }
+DsStage >> printCountOf: anInteger named: aString on: aStream [
+
+	aStream
+		print: anInteger;
+		space;
+		nextPutAll: aString.
+	anInteger = 1 ifFalse: [ aStream nextPut: $s ]
+]
+
+{ #category : 'printing' }
+DsStage >> printOn: aStream [
+
+	super printOn: aStream.
+	aStream
+		nextPut: $(;
+		print: number;
+		nextPutAll: ', ';
+		nextPutAll: self state;
+		nextPutAll: ', ';
+		print: self doneCount;
+		nextPutAll: ' of ';
+		print: self taskCount;
+		nextPutAll: ' tasks)'
+]
+
+{ #category : 'printing' }
+DsStage >> printPlanOn: aStream in: aJob [
+
+	aStream
+		nextPutAll: 'Stage ';
+		print: number;
+		nextPutAll: ', '.
+	self printCountOf: self taskCount named: 'task' on: aStream.
+	self exchanges ifNotEmpty: [ :exchanges |
+			| before |
+			before := ((exchanges asArray flatCollect: [ :each | aJob stagesFor: each ]) collect: [ :each | each number ]) sorted.
+			aStream nextPutAll: (before size = 1
+					 ifTrue: [ ', after stage ' ]
+					 ifFalse: [ ', after stages ' ]).
+			before do: [ :each | aStream print: each ] separatedBy: [ aStream nextPutAll: ' and ' ] ].
+	aStream cr.
+	branches doWithIndex: [ :branch :index |
+			branches size > 1 ifTrue: [
+					aStream
+						tab;
+						nextPutAll: 'part ';
+						print: index;
+						nextPut: $:;
+						cr ].
+			self printBranch: branch on: aStream ].
+	aStream
+		tab;
+		nextPutAll: output label;
+		cr
+]
+
+{ #category : 'accessing' }
+DsStage >> program [
+
+	^ program
+]
+
+{ #category : 'accessing' }
+DsStage >> program: aProgram [
+
+	program := aProgram
+]
+
+{ #category : 'accessing' }
+DsStage >> progress [
+	"From 0 to 1. The tasks that nobody wants do not count."
+
+	| count |
+	self state = 'done' ifTrue: [ ^ 1 ].
+	count := wanted ifNil: [ self taskCount ] ifNotNil: [ wanted size ].
+	^ count = 0
+		  ifTrue: [ 0 ]
+		  ifFalse: [ self doneCount / count min: 1 ]
+]
+
+{ #category : 'accessing' }
+DsStage >> resultAt: index put: aResult [
+
+	(records at: index) endWith: aResult counters.
+	inFlight remove: index ifAbsent: [ ].
+	results at: index put: aResult.
+	durations := durations copyWith: aResult counters milliseconds / 1000.0.
+	self isComplete ifTrue: [ endedAt := DateAndTime now ]
+]
+
+{ #category : 'accessing' }
+DsStage >> results [
+
+	^ results
+]
+
+{ #category : 'accessing' }
+DsStage >> seconds [
+	"How long I ran, up to now when I still do, or nil."
+
+	^ startedAt ifNotNil: [ ((endedAt ifNil: [ DateAndTime now ]) - startedAt) asMilliSeconds / 1000.0 ]
+]
+
+{ #category : 'initialization' }
+DsStage >> setBranches: anArray output: anOutput [
+
+	branches := anArray.
+	output := anOutput.
+	inFlight := Set new.
+	records := OrderedDictionary new.
+	label := ', ' join: (branches collect: [ :each | each leaf label ]).
+	durations := #(  ).
+	losses := 0
+]
+
+{ #category : 'accessing' }
+DsStage >> slowestTask [
+	"The one that ran for the longest time, or nil before one has ended."
+
+	| ended |
+	ended := self tasks select: [ :each | each counters isNotNil ].
+	^ ended ifNotEmpty: [ ended detectMax: [ :each | each seconds ] ] ifEmpty: [ nil ]
+]
+
+{ #category : 'accessing' }
+DsStage >> state [
+	"'waiting', 'running' or 'done'. When the job has ended: 'done', 'stopped' or 'not run'."
+
+	state ifNotNil: [ ^ state ].
+	startedAt ifNil: [ ^ 'waiting' ].
+	^ self isComplete
+		  ifTrue: [ 'done' ]
+		  ifFalse: [ 'running' ]
+]
+
+{ #category : 'operations' }
+DsStage >> task: aTask startedAt: index [
+
+	records at: index put: (DsTaskRecord
+			 stage: number
+			 index: index
+			 label: (pieces at: index) value label
+			 task: aTask).
+	inFlight add: index
+]
+
+{ #category : 'accessing' }
+DsStage >> taskCount [
+	"How many tasks I have. Before what I read is there, a sort may still need fewer."
+
+	taskCount ifNotNil: [ ^ taskCount ].
+	^ pieces ifNil: [ branches inject: 0 into: [ :sum :each | sum + each leaf partitionCount ] ] ifNotNil: [ pieces size ]
+]
+
+{ #category : 'operations' }
+DsStage >> taskEnded: index [
+	"It ended without a result."
+
+	(records at: index) end: 'failed'.
+	inFlight remove: index ifAbsent: [ ]
+]
+
+{ #category : 'accessing' }
+DsStage >> tasks [
+	"What is known of each task that was given to the pool, in the order of the pieces."
+
+	^ records values sort: [ :one :other | one index <= other index ]
+]
+
+{ #category : 'accessing' }
+DsStage >> values [
+
+	^ results collect: [ :each | each value ]
+]
+
+{ #category : 'accessing' }
+DsStage >> want: anInterval [
+	"Only the tasks of these pieces need run."
+
+	wanted := anInterval
+]

@@ -1,0 +1,231 @@
+"
+I am one run of one task, in the worker: where it writes, what it must do at the end, its memory and its counters. When the task ends, well or not, I close its files and remove those that nobody will read.
+
+	run := DsRun directory: FileLocator temp / 'run' memory: DsMemory new.
+	run execute: [ run newFile ]
+"
+Class {
+	#name : 'DsRun',
+	#superclass : 'Object',
+	#instVars : [
+		'directory',
+		'memory',
+		'finishers',
+		'closers',
+		'stopping',
+		'counters',
+		'temporaries',
+		'storage',
+		'name',
+		'fetcher'
+	],
+	#classVars : [
+		'FileNumber'
+	],
+	#category : 'Distributed-Jobs',
+	#package : 'Distributed',
+	#tag : 'Jobs'
+}
+
+{ #category : 'instance creation' }
+DsRun class >> directory: aDirectory memory: aMemory [
+	"Files go to the directory, which need not exist."
+
+	^ self new
+		  setDirectory: aDirectory memory: aMemory;
+		  yourself
+]
+
+{ #category : 'private' }
+DsRun class >> nextFileNumber [
+
+	^ FileNumber := (FileNumber ifNil: [ 0 ]) + 1
+]
+
+{ #category : 'operations' }
+DsRun >> atEnd: aBlock [
+	"Evaluate the block when the piece has been read. The steps ask from the last one to the first, and the elements that the end of a step gives go through the steps after it: so the last to ask is the first to end."
+
+	finishers addFirst: aBlock
+]
+
+{ #category : 'files' }
+DsRun >> canReach: aStorage [
+
+	^ fetcher isNotNil and: [ fetcher canReach: aStorage ]
+]
+
+{ #category : 'operations' }
+DsRun >> chunksOf: parts do: aBlock [
+	"Give the records of each chunk of the parts, as an array."
+
+	parts do: [ :part |
+			| reader |
+			reader := self readerOf: part.
+			[ reader atEnd ] whileFalse: [ aBlock value: reader next ].
+			self close: reader ]
+]
+
+{ #category : 'operations' }
+DsRun >> close: anObject [
+	"Close now what would be closed at the end."
+
+	closers remove: anObject ifAbsent: [ ].
+	anObject close
+]
+
+{ #category : 'operations' }
+DsRun >> closeAtEnd: anObject [
+
+	closers add: anObject.
+	^ anObject
+]
+
+{ #category : 'accessing' }
+DsRun >> counters [
+
+	^ counters
+]
+
+{ #category : 'private' }
+DsRun >> ensureDirectory [
+
+	[ directory ensureCreateDirectory ]
+		on: DirectoryExists
+		do: [ :error | "Another worker made it at the same moment" ]
+]
+
+{ #category : 'operations' }
+DsRun >> execute: aBlock [
+	"Answer what the block answers. Whatever happens, leave no open file and none that nobody will read."
+
+	| start |
+	start := Time microsecondClockValue.
+	^ aBlock ensure: [
+			  counters milliseconds: Time microsecondClockValue - start // 1000.
+			  closers do: [ :each | each close ].
+			  temporaries do: [ :each | each ensureDelete ] ]
+]
+
+{ #category : 'accessing' }
+DsRun >> fetcher: aFetcher [
+	"It reads what is in another storage than mine."
+
+	fetcher := aFetcher
+]
+
+{ #category : 'operations' }
+DsRun >> finishSteps [
+
+	finishers do: [ :each | each value ]
+]
+
+{ #category : 'accessing' }
+DsRun >> isMemoryShort [
+
+	counters memory: (counters memory max: memory used).
+	^ memory isShort
+]
+
+{ #category : 'files' }
+DsRun >> keep: aFile [
+	"The file is a result: it stays when the task ends."
+
+	temporaries remove: aFile
+]
+
+{ #category : 'accessing' }
+DsRun >> name [
+
+	^ name
+]
+
+{ #category : 'accessing' }
+DsRun >> name: aString [
+	"What the names of my files begin with."
+
+	name := aString
+]
+
+{ #category : 'files' }
+DsRun >> newFile [
+	"Answer a file that does not exist and is removed at the end. A task may run twice, even in one worker: each run has its own files."
+
+	self ensureDirectory.
+	^ self temporary: directory / ('{1}-{2}-{3}' format: {
+				   name.
+				   DsLibC uniqueInstance processId.
+				   self class nextFileNumber })
+]
+
+{ #category : 'files' }
+DsRun >> read: aPart from: position size: size [
+	"From the storage of another worker. Answer nil when it is lost."
+
+	^ fetcher ifNotNil: [
+			  fetcher
+				  read: aPart path
+				  of: aPart storage
+				  from: position
+				  size: size ]
+]
+
+{ #category : 'files' }
+DsRun >> readerOf: aPart [
+	"A file of my own storage is read directly, and another one through its worker."
+
+	| readerClass |
+	readerClass := aPart storage = storage
+		               ifTrue: [ DsPartReader ]
+		               ifFalse: [ DsRemotePartReader ].
+	^ self closeAtEnd: (readerClass on: aPart in: self)
+]
+
+{ #category : 'initialization' }
+DsRun >> setDirectory: aDirectory memory: aMemory [
+
+	directory := aDirectory.
+	memory := aMemory.
+	name := 'run'.
+	storage := aDirectory fullName.
+	finishers := OrderedCollection new.
+	closers := OrderedCollection new.
+	temporaries := OrderedCollection new.
+	counters := DsCounters new.
+	stopping := [ ]
+]
+
+{ #category : 'operations' }
+DsRun >> stop [
+	"No element is wanted any more. I do not return."
+
+	stopping value
+]
+
+{ #category : 'accessing' }
+DsRun >> storage [
+
+	^ storage
+]
+
+{ #category : 'accessing' }
+DsRun >> storage: aString [
+	"The identifier of the storage that holds my directory."
+
+	storage := aString
+]
+
+{ #category : 'files' }
+DsRun >> temporary: aFile [
+	"The file is removed at the end, unless it is kept."
+
+	^ temporaries add: aFile
+]
+
+{ #category : 'operations' }
+DsRun >> untilStopped: aBlock [
+	"Evaluate the block, up to its end or to #stop."
+
+	stopping := [ ^ self ].
+	aBlock value
+]

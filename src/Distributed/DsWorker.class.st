@@ -1,0 +1,410 @@
+"
+I am a worker, in its own image. I connect to the pool, say what I am, and run one task at a time until the pool says to stop or is gone. The pool starts me: see DsLauncher for this machine, and `docs/machines.md` for others.
+
+Three processes share the work. One reads what the pool sends, and is free while a task runs, so that the pool can cancel it. One sends a beat each second, with the memory in use, from which the pool knows that I do not hang. One runs the task, with a lower priority than both.
+
+When the pool is gone I end, whatever the task does. If its image has ended too, I remove the directory of the pool.
+"
+Class {
+	#name : 'DsWorker',
+	#superclass : 'Object',
+	#instVars : [
+		'configuration',
+		'connection',
+		'programs',
+		'current',
+		'taskProcess',
+		'lastHeard',
+		'memory',
+		'fetcher',
+		'dataServer'
+	],
+	#category : 'Distributed-Pool',
+	#package : 'Distributed',
+	#tag : 'Pool'
+}
+
+{ #category : 'accessing' }
+DsWorker class >> commandName [
+	"The name of the command that makes an image a worker."
+
+	^ 'distributed-worker'
+]
+
+{ #category : 'instance creation' }
+DsWorker class >> configuration: aDictionary [
+	"The keys: host, port and secret of the pool, name of this worker, and storage, the directory where it writes.
+	These may be absent: isCopy, whether the image is a copy of that of the pool; patience, the seconds to try until the pool is there; dataAddress, dataPort and dataSecret, for the workers that read what this one wrote."
+
+	^ self new
+		  setConfiguration: aDictionary;
+		  yourself
+]
+
+{ #category : 'starting' }
+DsWorker class >> join: aHost port: aPort secret: aSecret in: aDirectory dataPort: anInteger [
+	"Work for a pool of another machine, until it ends. What I write goes to a new directory in this one, which I remove. The other workers read it through the port for data, or through a free one when it is 0."
+
+	| storage |
+	storage := DsPoolDirectory createIn: aDirectory.
+	^ [
+		  (self configuration: {
+				   (#host -> aHost).
+				   (#port -> aPort).
+				   (#secret -> aSecret).
+				   (#name -> self nameForJoining).
+				   (#storage -> storage fullName).
+				   (#dataAddress -> #[ 0 0 0 0 ]).
+				   (#dataPort -> anInteger).
+				   (#dataSecret -> aSecret).
+				   (#patience -> 60) } asDictionary) run ] ensure: [ storage ensureDeleteAll ]
+]
+
+{ #category : 'starting' }
+DsWorker class >> nameForJoining [
+	"The name of the machine, for people, and something that no other worker has."
+
+	^ '{1}-{2}-{3}' format: {
+			  (NetNameResolver localHostName copyUpTo: $.).
+			  DsLibC uniqueInstance processId.
+			  (DsHandshake randomBytes: 3) hex }
+]
+
+{ #category : 'logging' }
+DsWorker class >> print: anException [
+	"Print the exception and its stack where the output of this process goes: the log of the worker."
+
+	| stream |
+	stream := VTermOutputDriver stderr.
+	(DsRemoteError describe: anException upTo: nil) allButLast do: [ :each |
+			stream
+				nextPutAll: each;
+				lf ].
+	stream flush
+]
+
+{ #category : 'starting' }
+DsWorker class >> startFromArguments: aCollection [
+	"For a copy of an image, which does not read its command line in the usual way."
+
+	| option |
+	option := aCollection indexOf: '--configuration'.
+	self startFromFile: (aCollection at: option + 1) asFileReference
+]
+
+{ #category : 'starting' }
+DsWorker class >> startFromFile: aFileReference [
+	"For a worker that a pool started. The file holds the secret: it is read once and removed."
+
+	| configuration |
+	configuration := aFileReference readStreamDo: [ :stream | STON fromStream: stream ].
+	aFileReference ensureDelete.
+	(self configuration: configuration) run
+]
+
+{ #category : 'private - tasks' }
+DsWorker >> answer: aFrame [
+	"Run the task and send what it answers. A task that ends its own process answers nothing, which is a failure too."
+
+	| hasAnswered |
+	hasAnswered := false.
+	[
+		self runTask: aFrame.
+		hasAnswered := true ] ensure: [ hasAnswered ifFalse: [ self taskEndedItself: aFrame id ] ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> beat [
+	"Answer whether the pool still speaks."
+
+	connection send: #beat id: (current ifNil: [ 0 ]) object: { self memorySize }.
+	^ Time millisecondClockValue - lastHeard < 120000
+]
+
+{ #category : 'private - tasks' }
+DsWorker >> cancel: id [
+	"The blocks that the task gave to #ensure: run first. When they take too long the pool ends this image."
+
+	| process |
+	current = id ifFalse: [ ^ self ].
+	process := taskProcess.
+	[
+		process terminate.
+		self end: id with: #cancelled bytes: #[  ] ] forkAt: Processor userInterruptPriority named: 'Cancelling of a task'
+]
+
+{ #category : 'private - tasks' }
+DsWorker >> causeOf: anException [
+
+	^ (anException isKindOf: UnhandledException)
+		  ifTrue: [ anException exception ]
+		  ifFalse: [ anException ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> connectAs: aRole [
+
+	| result |
+	result := self openConnection.
+	(DsHandshake secret: (configuration at: #secret)) join: result as: aRole name: self name.
+	^ result
+]
+
+{ #category : 'private - pool' }
+DsWorker >> description [
+
+	| result |
+	result := {
+		          (#processId -> DsLibC uniqueInstance processId).
+		          (#pharo -> SystemVersion current major).
+		          (#memory -> self memorySize).
+		          (#storage -> self storage fullName) } asDictionary.
+	dataServer ifNotNil: [ result at: #dataPort put: dataServer port ].
+	(configuration at: #isCopy ifAbsent: [ false ]) ifFalse: [ result at: #packages put: DsCodePrints ofThisImage prints ].
+	^ result
+]
+
+{ #category : 'private - tasks' }
+DsWorker >> end: id with: aKind bytes: aByteArray [
+	"An answer goes once: the task may have been cancelled, or failed in a process that it started."
+
+	current = id ifFalse: [ ^ self ].
+	current := nil.
+	taskProcess := nil.
+	[ connection send: aKind id: id bytes: aByteArray ]
+		on: ConnectionClosed
+		do: [ :error | "The process that reads knows it too" ]
+]
+
+{ #category : 'private - tasks' }
+DsWorker >> fail: id with: anException [
+	"Send what can be told of an exception. What it tells besides its text may not be sendable itself."
+
+	| description |
+	description := DsRemoteError describe: anException upTo: #runTask:.
+	self end: id with: #failure bytes: ([ DsSerializer bytesOf: description ]
+			 on: DsNotSendable
+			 do: [ :error | DsSerializer bytesOf: (description first: 3) , { nil } ])
+]
+
+{ #category : 'private - pool' }
+DsWorker >> handle: aFrame [
+
+	aFrame kind = #task ifTrue: [ ^ self startTask: aFrame ].
+	aFrame kind = #cancel ifTrue: [ ^ self cancel: aFrame id ].
+	aFrame kind = #program ifTrue: [ ^ programs at: aFrame id put: aFrame ].
+	aFrame kind = #forget ifTrue: [ ^ programs removeKey: aFrame id ifAbsent: [ ] ].
+	aFrame kind = #places ifTrue: [ ^ self places: aFrame object ].
+	aFrame kind = #clean ifTrue: [ ^ self remove: aFrame bytes utf8Decoded ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> leave [
+
+	taskProcess ifNotNil: [ taskProcess suspend ].
+	fetcher ifNotNil: [ fetcher close ].
+	dataServer ifNotNil: [ dataServer stop ]
+]
+
+{ #category : 'accessing' }
+DsWorker >> memory [
+	"Answer the DsMemory of this image. It is made once: what the image held before the first task is no task's."
+
+	^ memory ifNil: [ memory := DsMemory new ]
+]
+
+{ #category : 'accessing' }
+DsWorker >> memorySize [
+	"The bytes of all the memory for objects."
+
+	^ Smalltalk vm parameterAt: 3
+]
+
+{ #category : 'accessing' }
+DsWorker >> name [
+
+	^ configuration at: #name
+]
+
+{ #category : 'operations' }
+DsWorker >> newRunIn: aDirectoryName [
+	"Answer a DsRun that writes in this directory of my storage."
+
+	^ (DsRun directory: self storage / aDirectoryName memory: self memory)
+		  storage: self storage fullName;
+		  fetcher: fetcher;
+		  yourself
+]
+
+{ #category : 'private - pool' }
+DsWorker >> openConnection [
+	"The pool may start after me."
+
+	| end |
+	end := Time millisecondClockValue + ((configuration at: #patience ifAbsent: [ 0 ]) * 1000).
+	[
+		[ ^ DsConnection to: (configuration at: #host) port: (configuration at: #port) timeout: 10 ]
+			on: NetworkError
+			do: [ :error | Time millisecondClockValue > end ifTrue: [ error pass ] ].
+		1 second wait ] repeat
+]
+
+{ #category : 'private - pool' }
+DsWorker >> places: aDictionary [
+	"A place without an address is on the machine of the pool, whose name I know."
+
+	fetcher ifNil: [ ^ self ].
+	fetcher places: (aDictionary collect: [ :all |
+				 all collect: [ :each |
+						 {
+							 (each first ifNil: [ configuration at: #host ]).
+							 each second } ] ])
+]
+
+{ #category : 'private - pool' }
+DsWorker >> poolIsGone [
+	"The connection has ended. When nobody listens any more the image of the pool has ended without cleaning up, and I do it."
+
+	taskProcess ifNotNil: [ taskProcess suspend ].
+	self poolListens ifFalse: [ self storage ensureDeleteAll ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> poolListens [
+
+	^ [
+		  (DsConnection to: (configuration at: #host) port: (configuration at: #port) timeout: 5) close.
+		  true ]
+		  on: NetworkError
+		  do: [ :error | false ]
+]
+
+{ #category : 'private - tasks' }
+DsWorker >> process: aProcess failedWith: anException [
+	"A process that the task started has an error that nobody handles."
+
+	| id process |
+	id := current ifNil: [ ^ self ].
+	process := taskProcess.
+	self fail: id with: anException.
+	process ifNotNil: [ process terminate ]
+]
+
+{ #category : 'accessing' }
+DsWorker >> programAt: anInteger [
+	"Answer the object that the pool sent for several tasks. It is read from its bytes when a task first asks for it."
+
+	| program |
+	program := programs at: anInteger ifAbsent: [ DsError signal: 'The worker never got what the task needs' ].
+	(program isKindOf: DsFrame) ifTrue: [
+			program := program object.
+			programs at: anInteger put: program ].
+	^ program
+]
+
+{ #category : 'private - pool' }
+DsWorker >> readFrames [
+
+	| frame |
+	[
+		frame := connection nextFrame.
+		lastHeard := Time millisecondClockValue.
+		frame kind = #quit ] whileFalse: [ self handle: frame ].
+	frame bytes ifNotEmpty: [ :reason | DsRefused signal: reason utf8Decoded ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> remove: aDirectoryName [
+	"The files of a job that has ended."
+
+	[ (self storage / aDirectoryName) ensureDeleteAll ]
+		on: Error
+		do: [ :error | "A task that was cancelled still writes: the rest goes with my storage" ]
+]
+
+{ #category : 'running' }
+DsWorker >> run [
+	"Answer when the pool said to stop, or is gone. Signal DsRefused when it does not want me."
+
+	| description |
+	(DsWorkerErrorHandler on: self) install.
+	DsSocketPoller new start.
+	self startDataServer.
+	description := self description.
+	connection := (self connectAs: 'receive') sendingOn: (self connectAs: 'send').
+	connection send: #ready id: 0 object: description.
+	self startBeating.
+	[
+		[ self readFrames ]
+			on: ConnectionClosed
+			do: [ :error | self poolIsGone ] ] ensure: [ self leave ]
+]
+
+{ #category : 'private - tasks' }
+DsWorker >> runTask: aFrame [
+
+	[
+		| bytes |
+		bytes := DsSerializer bytesOf: (aFrame object runOn: self).
+		self end: aFrame id with: #result bytes: bytes ]
+		on: UnhandledException , OutOfMemory
+		do: [ :unhandled | self fail: aFrame id with: (self causeOf: unhandled) ]
+]
+
+{ #category : 'initialization' }
+DsWorker >> setConfiguration: aDictionary [
+
+	configuration := aDictionary.
+	programs := Dictionary new
+]
+
+{ #category : 'private - pool' }
+DsWorker >> startBeating [
+	"Say each second that I am there and which task runs. A pool of another machine that sends nothing for long is gone: the network may never tell."
+
+	lastHeard := Time millisecondClockValue.
+	[
+		[
+			[ self beat ] whileTrue: [ 1 second wait ].
+			connection close ]
+			on: ConnectionClosed
+			do: [ :error | "The process that reads knows it too" ] ] forkAt: Processor highIOPriority named: 'Beats of a worker'
+]
+
+{ #category : 'private - pool' }
+DsWorker >> startDataServer [
+	"Only for a pool that has workers on several machines."
+
+	| secret |
+	secret := configuration at: #dataSecret ifAbsent: [ ^ self ].
+	fetcher := DsDataFetcher secret: secret name: self name.
+	dataServer := DsDataServer
+		              storage: self storage
+		              address: (configuration at: #dataAddress)
+		              port: (configuration at: #dataPort)
+		              secret: secret
+]
+
+{ #category : 'private - tasks' }
+DsWorker >> startTask: aFrame [
+
+	current := aFrame id.
+	taskProcess := [ self answer: aFrame ] newProcess.
+	taskProcess
+		name: 'Task of a worker';
+		priority: Processor userSchedulingPriority;
+		resume
+]
+
+{ #category : 'accessing' }
+DsWorker >> storage [
+
+	^ (configuration at: #storage) asFileReference
+]
+
+{ #category : 'private - tasks' }
+DsWorker >> taskEndedItself: id [
+
+	self end: id with: #failure bytes: (DsSerializer bytesOf: { 'DsError'. 'The task ended its process without an answer'.
+	 ''. nil })
+]
