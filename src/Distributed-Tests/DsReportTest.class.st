@@ -18,7 +18,7 @@ DsReportTest class >> resources [
 	^ { DsPoolResource }
 ]
 
-{ #category : 'tests' }
+{ #category : 'running' }
 DsReportTest >> setUp [
 
 	super setUp.
@@ -152,18 +152,18 @@ DsReportTest >> testWindowsLiveDuringAJob [
 				        cycles := cycles + 1.
 				        isTicking ifTrue: [ UIManager default defer: tick ] ].
 			UIManager default defer: tick.
-			self assert: DsUserInterface isWaiting.
-			self
-				assert: ((pool partition: (1 to: 4)) collect: [ :each |
-							 100 milliSeconds wait.
-							 each ]) sum
-				equals: 10.
-			self
-				assert: (pool submit: [
-							 100 milliSeconds wait.
-							 7 ]) value
-				equals: 7.
-			isTicking := false ].
+			[
+				self assert: DsUserInterface isWaiting.
+				self
+					assert: ((pool partition: (1 to: 4)) collect: [ :each |
+								 100 milliSeconds wait.
+								 each ]) sum
+					equals: 10.
+				self
+					assert: (pool submit: [
+								 100 milliSeconds wait.
+								 7 ]) value
+					equals: 7 ] ensure: [ isTicking := false ] ].
 	self assert: cycles > 5.
 	self deny: DsUserInterface isWaiting
 ]

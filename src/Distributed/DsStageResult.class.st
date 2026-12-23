@@ -43,7 +43,7 @@ DsStageResult >> setBytes: aByteArray counters: aCounters [
 	counters := aCounters
 ]
 
-{ #category : 'accessing' }
+{ #category : 'evaluating' }
 DsStageResult >> value [
 	"Read from the bytes at the first use, which are then forgotten."
 

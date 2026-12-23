@@ -25,6 +25,13 @@ DsWindowsStub class >> during: aBlock [
 	^ aBlock ensure: [ UIManager default: before ]
 ]
 
+{ #category : 'testing' }
+DsWindowsStub class >> isValidForCurrentSystemConfiguration [
+	"Only a test chooses me. An image that starts must not."
+
+	^ false
+]
+
 { #category : 'ui process' }
 DsWindowsStub >> defer: aBlock [
 

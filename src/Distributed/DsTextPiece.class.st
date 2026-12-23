@@ -85,7 +85,7 @@ DsTextPiece >> lineFrom: aByteString [
 
 	| text |
 	text := aByteString.
-	(text notEmpty and: [ text last = Character cr ]) ifTrue: [ text := text allButLast ].
+	(text isNotEmpty and: [ text last = Character cr ]) ifTrue: [ text := text allButLast ].
 	encoding ifNotNil: [ ^ text asByteArray decodeWith: encoding ].
 	^ (ByteString findFirstInString: text inSet: self class notAscii startingAt: 1) = 0
 		  ifTrue: [ text ]

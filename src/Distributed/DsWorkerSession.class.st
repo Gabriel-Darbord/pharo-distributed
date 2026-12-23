@@ -26,7 +26,7 @@ DsWorkerSession >> idOf: aSessionHandler [
 			   ifFalse: [ #handledId ])
 ]
 
-{ #category : 'private - running' }
+{ #category : 'startup - shutdown' }
 DsWorkerSession >> runStartup: isImageStarting [
 
 	self runList: self workerStartupList do: [ :each | each startup: isImageStarting ]

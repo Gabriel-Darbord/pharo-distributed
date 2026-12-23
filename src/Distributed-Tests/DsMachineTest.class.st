@@ -25,7 +25,7 @@ DsMachineTest >> assertSums: aCollection [
 	self assertCollection: aCollection asArray hasSameElements: expected
 ]
 
-{ #category : 'running' }
+{ #category : 'accessing' }
 DsMachineTest >> defaultTimeLimit [
 
 	^ 90 seconds
@@ -123,7 +123,7 @@ DsMachineTest >> testLocalAndOtherWorkersTogether [
 	self startWorkers: 1.
 	pool waitForWorkers: 2 within: 30 seconds.
 	3 timesRepeat: [ self assertSums: self sumsByKey ].
-	self assert: (pool workers allSatisfy: [ :each | each taskCount > 0 ])
+	pool workers do: [ :each | self assert: each taskCount > 0 ]
 ]
 
 { #category : 'tests' }

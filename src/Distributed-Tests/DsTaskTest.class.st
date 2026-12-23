@@ -311,15 +311,23 @@ DsTaskTest >> testValueWithin [
 
 { #category : 'tests - values' }
 DsTaskTest >> testValuesArriveInAnyOrder [
+	"The slow task ends only when it sees the file that is written after the quick one."
 
-	| slow quick |
-	slow := self pool submit: [
-			        2 seconds wait.
-			        #slow ].
-	quick := self pool submit: [ #quick ].
-	self assert: (self valueOf: quick) equals: #quick.
-	self deny: slow isDone.
-	self assert: (self valueOf: slow) equals: #slow
+	| signal slow quick |
+	signal := FileLocator temp asFileReference / ('distributed-' , UUID new asString).
+	slow := self pool
+		        submit: [ :file |
+				        [ file exists ] whileFalse: [ 10 milliSeconds wait ].
+				        #slow ]
+		        with: signal.
+	[
+		quick := self pool submit: [ #quick ].
+		self assert: (self valueOf: quick) equals: #quick.
+		self deny: slow isDone.
+		signal ensureCreateFile.
+		self assert: (self valueOf: slow) equals: #slow ] ensure: [
+			slow cancel.
+			signal ensureDelete ]
 ]
 
 { #category : 'tests - values' }

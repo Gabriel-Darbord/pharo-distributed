@@ -61,7 +61,7 @@ DsCollectionTest >> testCogroup [
 			            (2 -> #c) }) cogroup: (pool partition: {
 				            (1 -> #x).
 				            (3 -> #y) })) asDictionary.
-	self assert: (groups at: 1) first asSet equals: #( a b ) asSet.
+	self assertCollection: (groups at: 1) first hasSameElements: #( a b ).
 	self assert: (groups at: 1) second equals: #( x ).
 	self assert: (groups at: 2) equals: #( #( c ) #(  ) ).
 	self assert: (groups at: 3) equals: #( #(  ) #( y ) )
@@ -91,8 +91,8 @@ DsCollectionTest >> testCollectWithSelector [
 DsCollectionTest >> testConversions [
 
 	self assert: self numbers asOrderedCollection equals: (1 to: 100) asOrderedCollection.
-	self assert: self numbers asSet equals: (1 to: 100) asSet.
-	self assert: (self pairs reduceByKey: [ :a :b | a max: b ]) asDictionary keys asSet equals: (0 to: 6) asSet
+	self assertCollection: self numbers hasSameElements: (1 to: 100).
+	self assertCollection: (self pairs reduceByKey: [ :a :b | a max: b ]) asDictionary keys hasSameElements: (0 to: 6)
 ]
 
 { #category : 'tests - by key' }
@@ -163,7 +163,7 @@ DsCollectionTest >> testGroupBy [
 
 	| groups |
 	groups := (self numbers groupBy: [ :each | each \\ 3 ]) asDictionary.
-	self assert: groups keys asSet equals: #( 0 1 2 ) asSet.
+	self assertCollection: groups keys hasSameElements: #( 0 1 2 ).
 	groups keysAndValuesDo: [ :key :values |
 		self assert: values sorted equals: ((1 to: 100) select: [ :each | each \\ 3 = key ]) asArray ]
 ]
@@ -237,7 +237,7 @@ DsCollectionTest >> testJoins [
 { #category : 'tests - by key' }
 DsCollectionTest >> testKeysAndValues [
 
-	self assert: self pairs keys distinct asSet equals: (0 to: 6) asSet.
+	self assertCollection: self pairs keys distinct hasSameElements: (0 to: 6).
 	self assert: self pairs values sum equals: 5050.
 	self assert: (self pairs collectValues: [ :each | each * 2 ]) values sum equals: 10100
 ]
@@ -317,7 +317,7 @@ DsCollectionTest >> testPartitionNothing [
 { #category : 'tests - sources' }
 DsCollectionTest >> testPartitionSet [
 
-	self assert: (pool partition: #( 1 2 3 ) asSet) asSet equals: #( 1 2 3 ) asSet
+	self assertCollection: (pool partition: #( 1 2 3 ) asSet) hasSameElements: #( 1 2 3 )
 ]
 
 { #category : 'tests - jobs' }
@@ -360,7 +360,7 @@ DsCollectionTest >> testReduceOfNothing [
 	self should: [ nothing reduce: [ :a :b | a + b ] ] raise: CollectionIsEmpty.
 	self assert: (nothing reduce: [ :a :b | a + b ] ifEmpty: [ #none ]) equals: #none.
 	self assert: nothing sum equals: 0.
-	self assert: nothing isEmpty.
+	self assertEmpty: nothing.
 	self should: [ nothing first ] raise: CollectionIsEmpty
 ]
 

@@ -252,7 +252,7 @@ DsPool >> compareCode [
 { #category : 'private - code' }
 DsPool >> compareCodeWith: prints [
 
-	(workers select: [ :each | each mustCompare ]) do: [ :each |
+	workers select: [ :each | each mustCompare ] thenDo: [ :each |
 			| reason |
 			reason := self reasonToRefuse: each with: prints.
 			reason ifNil: [ self accept: each ] ifNotNil: [ self refuse: each because: reason ] ].

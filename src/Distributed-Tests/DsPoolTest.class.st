@@ -27,7 +27,7 @@ DsPoolTest class >> driveIn: aDirectory [
 	1 hour wait
 ]
 
-{ #category : 'running' }
+{ #category : 'accessing' }
 DsPoolTest >> defaultTimeLimit [
 
 	^ 60 seconds
@@ -244,7 +244,7 @@ DsPoolTest >> testWorkersEndWithAKilledImage [
 		self waitUntil: [ (directory / 'pids') exists ].
 		pids := (directory / 'pids') contents lines collect: [ :each | each asInteger ].
 		poolDirectory := (directory / 'where') contents asFileReference.
-		self assert: (pids allSatisfy: [ :each | self isRunning: each ]).
+		pids do: [ :each | self assert: (self isRunning: each) ].
 		self assert: poolDirectory exists.
 		driver kill.
 		self waitUntil: [ pids noneSatisfy: [ :each | self isRunning: each ] ].

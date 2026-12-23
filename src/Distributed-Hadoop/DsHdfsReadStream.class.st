@@ -45,7 +45,7 @@ DsHdfsReadStream >> blockSize: anInteger [
 	blockSize := anInteger
 ]
 
-{ #category : 'closing' }
+{ #category : 'open/close' }
 DsHdfsReadStream >> close [
 
 	block := #[  ]

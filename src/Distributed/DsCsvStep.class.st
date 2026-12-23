@@ -24,7 +24,7 @@ DsCsvStep class >> format: aFormat [
 		  yourself
 ]
 
-{ #category : 'running' }
+{ #category : 'operations' }
 DsCsvStep >> into: aBlock in: aRun [
 
 	| parser |

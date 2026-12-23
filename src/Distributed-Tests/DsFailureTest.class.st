@@ -21,7 +21,7 @@ DsFailureTest >> assertSums: aCollection [
 	self assertCollection: aCollection asArray hasSameElements: expected
 ]
 
-{ #category : 'running' }
+{ #category : 'accessing' }
 DsFailureTest >> defaultTimeLimit [
 
 	^ 60 seconds

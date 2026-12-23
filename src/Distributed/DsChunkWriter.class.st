@@ -17,7 +17,7 @@ Class {
 	#tag : 'Exchange'
 }
 
-{ #category : 'instance creation' }
+{ #category : 'evaluating' }
 DsChunkWriter class >> in: aRun [
 
 	^ self new

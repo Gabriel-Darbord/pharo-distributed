@@ -23,7 +23,7 @@ DsHdfsWriteStream class >> client: aClient path: aString [
 		  yourself
 ]
 
-{ #category : 'closing' }
+{ #category : 'open/close' }
 DsHdfsWriteStream >> close [
 	"Send the file."
 
@@ -39,7 +39,7 @@ DsHdfsWriteStream >> closed [
 	^ stream isNil
 ]
 
-{ #category : 'writing' }
+{ #category : 'flushing' }
 DsHdfsWriteStream >> flush [
 	"Nothing is in HDFS before I am closed."
 
@@ -52,19 +52,19 @@ DsHdfsWriteStream >> isBinary [
 	^ true
 ]
 
-{ #category : 'writing' }
+{ #category : 'accessing' }
 DsHdfsWriteStream >> next: count putAll: aCollection startingAt: start [
 
 	stream next: count putAll: aCollection startingAt: start
 ]
 
-{ #category : 'writing' }
+{ #category : 'accessing' }
 DsHdfsWriteStream >> nextPut: aByte [
 
 	stream nextPut: aByte
 ]
 
-{ #category : 'writing' }
+{ #category : 'accessing' }
 DsHdfsWriteStream >> nextPutAll: aCollection [
 
 	stream nextPutAll: aCollection

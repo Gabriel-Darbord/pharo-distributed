@@ -50,7 +50,7 @@ DsFuture >> end: aState with: anObject [
 	^ true
 ]
 
-{ #category : 'accessing' }
+{ #category : 'error handling' }
 DsFuture >> error [
 	"Wait for the task to end. Answer its error, or nil when it ended well."
 
@@ -110,7 +110,7 @@ DsFuture >> succeedWithBytes: aByteArray [
 	^ self end: #received with: aByteArray
 ]
 
-{ #category : 'accessing' }
+{ #category : 'evaluating' }
 DsFuture >> value [
 	"Wait for the task to end. Answer its value, or signal its error."
 
