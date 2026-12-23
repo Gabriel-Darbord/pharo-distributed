@@ -29,14 +29,17 @@ DsFailureTest >> defaultTimeLimit [
 
 { #category : 'private' }
 DsFailureTest >> firstIn: aDirectory do: aBlock [
-	"Answer a block for the workers: the first that evaluates it runs this one."
+	"Answer a block for the workers: the first that evaluates it runs this one. Two of them may do it at the same moment, and only one can make the directory."
 
 	^ [
-		  | mark |
+		  | mark isFirst |
 		  mark := aDirectory / 'first'.
-		  mark exists ifFalse: [
-				  mark ensureCreateFile.
-				  aBlock value ] ]
+		  isFirst := [
+			             mark fileSystem createDirectory: mark.
+			             true ]
+			             on: DirectoryExists
+			             do: [ false ].
+		  isFirst ifTrue: [ aBlock value ] ]
 ]
 
 { #category : 'private' }
