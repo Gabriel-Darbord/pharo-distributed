@@ -32,5 +32,9 @@ BaselineOfDistributed >> baseline: spec [
 				group: 'tests' with: #( 'Distributed-Tests' 'Distributed-Hadoop-Tests' );
 				group: 'benchmarks' with: #( 'Distributed-Benchmarks' );
 				group: 'checks' with: #( 'Distributed-Checks' );
-				group: 'all' with: #( 'default' 'tests' 'benchmarks' 'checks' ) ]
+				group: 'all' with: #( 'default' 'tests' 'benchmarks' 'checks' ) ].
+	spec for: #'pharo13.x' do: [
+			spec
+				package: 'Distributed-Pharo13' with: [ spec requires: #( 'Distributed' ) ];
+				group: 'default' with: #( 'Distributed-Pharo13' ) ]
 ]

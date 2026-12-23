@@ -48,11 +48,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: Two machines, script: checks/machines/run.sh }
-          - { name: Hadoop, script: checks/hadoop/run.sh }
-    name: ${{ matrix.name }}
+        check: [ machines, hadoop ]
+        pharo: [ 130, 140 ]
+    name: ${{ matrix.check }} with Pharo ${{ matrix.pharo }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: ${{ matrix.script }}
+      - run: checks/${{ matrix.check }}/run.sh
+        env:
+          PHARO: ${{ matrix.pharo }}
         timeout-minutes: 30
