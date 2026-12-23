@@ -53,7 +53,11 @@ docker run --init --name "$run-pool" --hostname pool --network "$run" --memory 3
 	--env DISTRIBUTED_TEST_SECRET_FILE=/secret/right \
 	--env DISTRIBUTED_TEST_STORAGE=/work \
 	"$name" sh -c \
-	'mkdir -p /work && exec vm/pharo --headless image/Pharo.image test --fail-on-failure "Distributed-Tests"' || status=$?
+	'mkdir -p /work
+	vm/pharo --headless image/Pharo.image test --junit-xml-output --fail-on-failure "Distributed-Tests" && exit
+	echo; echo "The tests that failed:"
+	sed -n "/<failure/,/<\/failure>/p; /<error/,/<\/error>/p" Distributed-Tests-Test.xml
+	exit 1' || status=$?
 
 echo
 echo "What the worker with the right secret said:"
