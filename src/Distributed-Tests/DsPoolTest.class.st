@@ -126,6 +126,7 @@ DsPoolTest >> testSecretIsNotAnArgument [
 	| commands |
 	pool start.
 	self waitForWorkers.
+	self assertEmpty: pool lostWorkers.
 	commands := self processIds collect: [ :each | DsProcess commandOf: each ].
 	commands do: [ :each |
 			self assert: (each includesSubstring: '--configuration').
