@@ -14,7 +14,8 @@ Class {
 		'programs',
 		'current',
 		'taskProcess',
-		'lastHeard'
+		'lastHeard',
+		'memory'
 	],
 	#category : 'Distributed-Pool',
 	#package : 'Distributed',
@@ -152,6 +153,13 @@ DsWorker >> handle: aFrame [
 ]
 
 { #category : 'accessing' }
+DsWorker >> memory [
+	"Answer the DsMemory of this image. It is made once: what the image held before the first task is no task's."
+
+	^ memory ifNil: [ memory := DsMemory new ]
+]
+
+{ #category : 'accessing' }
 DsWorker >> memorySize [
 	"The bytes of all the memory for objects."
 
@@ -162,6 +170,15 @@ DsWorker >> memorySize [
 DsWorker >> name [
 
 	^ configuration at: #name
+]
+
+{ #category : 'operations' }
+DsWorker >> newRunIn: aDirectoryName [
+	"Answer a DsRun that writes in this directory of my storage."
+
+	^ (DsRun directory: self storage / aDirectoryName memory: self memory)
+		  storage: self storage fullName;
+		  yourself
 ]
 
 { #category : 'private - pool' }

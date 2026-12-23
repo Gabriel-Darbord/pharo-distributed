@@ -72,6 +72,12 @@ DsRemoteError >> details [
 ]
 
 { #category : 'accessing' }
+DsRemoteError >> distributedDetails [
+
+	^ details
+]
+
+{ #category : 'accessing' }
 DsRemoteError >> remoteClassName [
 	"The name of the class of the error in the worker."
 

@@ -55,6 +55,6 @@ DsPoolDirectory class >> removeAbandoned [
 
 	self abandoned do: [ :each |
 			[ each ensureDeleteAll ]
-				on: FileSystemError
+				on: FileException
 				do: [ :error | "It is of another user, who will remove it" ] ]
 ]

@@ -45,7 +45,11 @@ Class {
 		'lastTick',
 		'refusals',
 		'lostWorkers',
-		'poller'
+		'poller',
+		'jobs',
+		'partitionCount',
+		'taskTimeLimit',
+		'jobNumber'
 	],
 	#classVars : [
 		'Running'
@@ -120,6 +124,30 @@ DsPool >> abandon [
 	workers := OrderedCollection new
 ]
 
+{ #category : 'jobs' }
+DsPool >> addJob: aJob [
+	"Answer the number of the job. The last jobs are kept, to look at."
+
+	^ self ask: [
+			  jobNumber := jobNumber + 1.
+			  jobs size >= 20 ifTrue: [ jobs removeFirst ].
+			  jobs add: aJob.
+			  jobNumber ]
+]
+
+{ #category : 'private' }
+DsPool >> ask: aBlock [
+	"Have the dispatcher evaluate the block, and wait for what it answers."
+
+	| answered result |
+	answered := Semaphore new.
+	self dispatch: [
+			result := aBlock value.
+			answered signal ].
+	[ answered waitTimeoutMilliseconds: 1000 ] whileTrue: [ isRunning ifFalse: [ DsError signal: 'The pool was stopped' ] ].
+	^ result
+]
+
 { #category : 'private - dispatcher' }
 DsPool >> assign [
 	"Give the waiting tasks to the idle workers."
@@ -174,6 +202,30 @@ DsPool >> connected: aConnection as: aRole name: aName [
 			          aConnection close.
 			          ^ self ].
 	worker connect: aConnection as: aRole
+]
+
+{ #category : 'collections' }
+DsPool >> csv: aPath [
+	"Answer the rows of a CSV file with commas and without a header, or of all the files of a directory. A row is an array of strings."
+
+	^ self csv: aPath format: DsCsvFormat new
+]
+
+{ #category : 'collections' }
+DsPool >> csv: aPath format: aFormat [
+
+	| lines |
+	lines := self linesOf: aPath encoding: aFormat encoding skippingFirst: aFormat hasHeader.
+	^ DsCollection pool: self node: (DsStepNode input: lines node step: (DsCsvStep format: aFormat))
+]
+
+{ #category : 'collections' }
+DsPool >> cut: aCollection in: count [
+	"Answer the intervals of the indexes of each piece. Their sizes differ by one at most."
+
+	| size |
+	size := aCollection size.
+	^ (1 to: count) collect: [ :index | size * (index - 1) // count + 1 to: size * index // count ]
 ]
 
 { #category : 'accessing' }
@@ -262,8 +314,10 @@ DsPool >> initialize [
 	waiting := OrderedCollection new.
 	listeners := OrderedCollection new.
 	lostWorkers := OrderedCollection new.
+	jobs := OrderedCollection new.
 	nextId := 0.
 	workerNumber := 0.
+	jobNumber := 0.
 	failedStarts := 0
 ]
 
@@ -271,6 +325,47 @@ DsPool >> initialize [
 DsPool >> isRunning [
 
 	^ isRunning
+]
+
+{ #category : 'jobs' }
+DsPool >> jobs [
+	"The last jobs, the newest at the end."
+
+	^ jobs copy
+]
+
+{ #category : 'collections' }
+DsPool >> linesOf: aPath [
+	"Answer the lines of a UTF-8 text file, or of all the files of a directory but those whose name begins with . or _. The workers read them, each its own pieces: the file must be there under the same name for all of them."
+
+	^ self linesOf: aPath encoding: nil
+]
+
+{ #category : 'collections' }
+DsPool >> linesOf: aPath encoding: aString [
+	"The encoding is a name such as #latin1, or nil for UTF-8. It must be one where a byte 10 is the end of a line and nothing else: UTF-16 is not."
+
+	^ self linesOf: aPath encoding: aString skippingFirst: false
+]
+
+{ #category : 'collections' }
+DsPool >> linesOf: aPath encoding: anEncoding skippingFirst: skipsFirst [
+
+	| file files pieceSize pieces |
+	file := aPath asFileReference absolutePath asFileReference.
+	file exists ifFalse: [ DsError signal: 'There is no file ' , file fullName ].
+	files := file isDirectory
+		         ifTrue: [
+		         (file files reject: [ :each | '._' includes: each basename first ]) sorted: [ :a :b | a basename <= b basename ] ]
+		         ifFalse: [ { file } ].
+	pieceSize := self pieceSizeFor: (files sum: [ :each | each size ]).
+	pieces := files flatCollect: [ :each |
+			          (0 to: each size - 1 by: pieceSize) collect: [ :start |
+					          (DsTextPiece path: each fullName from: start to: start + pieceSize)
+						          encoding: anEncoding;
+						          skipsFirstLine: skipsFirst;
+						          yourself ] ].
+	^ DsCollection pool: self node: (DsSource label: 'lines of ' , file fullName pieces: pieces)
 ]
 
 { #category : 'settings' }
@@ -363,6 +458,61 @@ DsPool >> open [
 	self watchCode
 ]
 
+{ #category : 'collections' }
+DsPool >> part: indexes of: anInterval [
+
+	^ indexes isEmpty
+		  ifTrue: [ 1 to: 0 ]
+		  ifFalse: [ (anInterval at: indexes first) to: (anInterval at: indexes last) by: anInterval increment ]
+]
+
+{ #category : 'collections' }
+DsPool >> partition: aCollection [
+	"Answer a DsCollection of these elements, cut in #partitionCount pieces."
+
+	^ self partition: aCollection into: self partitionCount
+]
+
+{ #category : 'collections' }
+DsPool >> partition: aCollection into: count [
+	"Of an interval only the bounds travel. The elements of any other collection are copied now, into arrays."
+
+	| pieces |
+	pieces := aCollection isInterval
+		          ifTrue: [
+		          (self cut: aCollection in: count) collect: [ :each | DsIntervalPiece on: (self part: each of: aCollection) ] ]
+		          ifFalse: [
+				          | elements |
+				          elements := aCollection asArray.
+				          (self cut: elements in: count) collect: [ :each |
+					          DsCollectionPiece on: (elements copyFrom: each first to: each last) ] ].
+	^ DsCollection pool: self node: (DsSource
+			   label: ('{1} of {2} elements' format: {
+						    aCollection class name.
+						    aCollection size })
+			   pieces: pieces)
+]
+
+{ #category : 'accessing' }
+DsPool >> partitionCount [
+	"In how many partitions a collection is cut when nothing else says it: some for each worker, so that a slow one leaves the others something to do."
+
+	^ partitionCount ifNil: [ (workers size max: workerCount) * 3 max: 1 ]
+]
+
+{ #category : 'accessing' }
+DsPool >> partitionCount: anInteger [
+
+	partitionCount := anInteger
+]
+
+{ #category : 'collections' }
+DsPool >> pieceSizeFor: byteCount [
+	"Enough pieces to share the work, none so small that starting its task costs more than reading it, none so large that it fills a worker."
+
+	^ (byteCount // ((workers size max: workerCount) * 4 max: 1) max: 1024 * 1024) min: 32 * 1024 * 1024
+]
+
 { #category : 'accessing' }
 DsPool >> port [
 	"The port where the workers of this machine connect."
@@ -384,17 +534,11 @@ DsPool >> printOn: aStream [
 		nextPut: $)
 ]
 
-{ #category : 'programs' }
+{ #category : 'jobs' }
 DsPool >> programFor: anObject [
 	"Answer the DsProgram of an object that several tasks need."
 
-	| id answered |
-	answered := Semaphore new.
-	self dispatch: [
-			id := self newId.
-			answered signal ].
-	answered wait.
-	^ DsProgram id: id object: anObject
+	^ DsProgram id: (self ask: [ self newId ]) object: anObject
 ]
 
 { #category : 'accessing' }
@@ -409,6 +553,18 @@ DsPool >> rememberLoss: aString [
 
 	lostWorkers size > 100 ifTrue: [ lostWorkers removeFirst ].
 	lostWorkers add: aString
+]
+
+{ #category : 'jobs' }
+DsPool >> removeFilesOf: aJob [
+	"A task that was cancelled a moment ago may still write. What is left then goes with my directory."
+
+	| files |
+	isRunning ifFalse: [ ^ self ].
+	files := directory / aJob directoryName.
+	[ files ensureDeleteAll ]
+		on: FileException
+		do: [ :error | self dispatch: [ files ensureDeleteAll ] ]
 ]
 
 { #category : 'private - code' }
@@ -555,6 +711,19 @@ DsPool >> submitTask: aTask [
 			waiting add: aTask.
 			self assign ].
 	^ aTask future
+]
+
+{ #category : 'accessing' }
+DsPool >> taskTimeLimit [
+
+	^ taskTimeLimit
+]
+
+{ #category : 'accessing' }
+DsPool >> taskTimeLimit: aDurationOrNil [
+	"How long one task of a collection may run. Without a limit, a task that never ends keeps its worker."
+
+	taskTimeLimit := aDurationOrNil
 ]
 
 { #category : 'private - dispatcher' }

@@ -32,10 +32,15 @@ DsBlockCheck class >> on: aBlock [
 		  yourself
 ]
 
-{ #category : 'private' }
-DsBlockCheck >> blockText [
+{ #category : 'printing' }
+DsBlockCheck class >> textOf: aBlock [
+	"Answer the source of the block on one line, or its beginning."
 
-	^ (' ' join: (block sourceNode formattedCode substrings: String crlf , String tab , ' ')) contractTo: 80
+	^ (' ' join: (aBlock sourceNode formattedCode substrings: {
+				    Character cr.
+				    Character lf.
+				    Character tab.
+				    Character space })) contractTo: 80
 ]
 
 { #category : 'checking' }
@@ -56,7 +61,7 @@ DsBlockCheck >> refuse: aReason [
 	DsNotSendable signal: (String streamContents: [ :stream |
 				 stream
 					 nextPutAll: 'The block ';
-					 nextPutAll: self blockText;
+					 nextPutAll: (self class textOf: block);
 					 nextPutAll: ' of ';
 					 print: block compiledBlock method;
 					 space;

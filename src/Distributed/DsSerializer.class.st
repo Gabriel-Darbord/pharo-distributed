@@ -90,6 +90,7 @@ DsSerializer >> fuelBytesOf: anObject [
 
 	^ ByteArray streamContents: [ :stream |
 			  FLSerializer new
+				  environment: (DsGlobals on: self class environment);
 				  when: [ :object | self isReplaced: object ] substituteBy: [ :aBlock | (DsBlockCheck on: aBlock) checked ];
 				  object: anObject;
 				  onStream: stream;
