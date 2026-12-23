@@ -373,13 +373,16 @@ DsCollectionTest >> testSelectAndReject [
 
 { #category : 'tests - jobs' }
 DsCollectionTest >> testSeveralJobsAtOnce [
+	"An error in one of the processes is among the results, so that the test shows it."
 
 	| results done |
 	results := Array new: 4.
 	done := Semaphore new.
 	1 to: 4 do: [ :index |
 			[
-				results at: index put: (self pairs reduceByKey: [ :a :b | a + b ]) values sum.
+				results at: index put: ([ (self pairs reduceByKey: [ :a :b | a + b ]) values sum ]
+						 on: Error
+						 do: [ :error | error description ]).
 				done signal ] fork ].
 	4 timesRepeat: [ self deny: (done waitTimeoutMilliseconds: 30000) description: 'a job did not end' ].
 	self assert: results equals: #( 5050 5050 5050 5050 )
