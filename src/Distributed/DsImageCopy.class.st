@@ -43,6 +43,19 @@ DsImageCopy >> isLeft: aProcess [
 ]
 
 { #category : 'private - in the copy' }
+DsImageCopy >> leaveChangeLog [
+	"The log of the code changes belongs to the image that was copied. Do not send disable to it: that writes to the log first, and creates a directory for it next to the copy, which fails when another copy does so at the same moment."
+
+	Smalltalk globals at: #EpMonitor ifPresent: [ :class |
+			class hasCurrent ifTrue: [
+					| monitor |
+					monitor := class current.
+					{
+						monitor systemAnnouncer.
+						monitor jobAnnouncer } do: [ :each | each ifNotNil: [ each unsubscribe: monitor ] ] ] ]
+]
+
+{ #category : 'private - in the copy' }
 DsImageCopy >> leaveProcesses [
 	"Suspend the processes that were running in the copied image. They are not terminated: that would run their unwind blocks, which belong to the other image and may close or delete what it still uses. The session starts the processes of the system again, except the one that ends delays: it expects to be told of a snapshot, and then goes on."
 
@@ -96,7 +109,7 @@ DsImageCopy >> startSession [
 	SessionManager default installSession: (DsWorkerSession new
 			 manager: SessionManager default;
 			 yourself).
-	Smalltalk globals at: #EpMonitor ifPresent: [ :monitor | monitor current disable ].
+	self leaveChangeLog.
 	SessionManager default currentSession start: true
 ]
 

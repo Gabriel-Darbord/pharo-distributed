@@ -302,6 +302,18 @@ DsPoolTest >> testWorkersHaveCodeThatWasNeverSaved [
 		self class removeSelector: #answerForAWorker ]
 ]
 
+{ #category : 'tests' }
+DsPoolTest >> testWorkersShareNoFilesTheyCreate [
+	"Two workers that created the same file or directory at the same moment failed, now and then. So each one only writes files with its own name, and what an image needs next to it is there before they start."
+
+	| names |
+	pool start.
+	self waitForWorkers.
+	names := pool directory entries collect: [ :each | each basename ].
+	names := names reject: [ :each | (each beginsWith: 'worker-') or: [ each beginsWith: 'copy-1.' ] ].
+	self assertCollection: { PharoFilesOpener default sourcesName asFileReference basename } includesAll: names
+]
+
 { #category : 'helpers' }
 DsPoolTest >> waitForStates: aState [
 
