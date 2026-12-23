@@ -221,14 +221,16 @@ DsStage >> pieces [
 
 { #category : 'operations' }
 DsStage >> prepareIn: aJob [
-	"Ask for the pieces: what I read is there. Again when something was lost, since the files are others then."
+	"Ask for the pieces: what I read is there. Again when something was lost, since the files are others then. A sort compares elements to make its pieces, so the block of the user may fail here: then I hold no pieces."
 
-	pieces := OrderedCollection new.
-	branches doWithIndex: [ :branch :index | (branch leaf piecesIn: aJob) do: [ :each | pieces add: index -> each ] ].
+	| found |
+	found := OrderedCollection new.
+	branches doWithIndex: [ :branch :index | (branch leaf piecesIn: aJob) do: [ :each | found add: index -> each ] ].
 	results ifNil: [
-			results := Array new: pieces size.
+			results := Array new: found size.
 			startedAt := DateAndTime now ].
-	wanted ifNil: [ wanted := 1 to: pieces size ]
+	wanted ifNil: [ wanted := 1 to: found size ].
+	pieces := found
 ]
 
 { #category : 'printing' }

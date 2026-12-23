@@ -130,6 +130,23 @@ DsCollectionTest >> testErrorInABlock [
 	self assert: self numbers sum equals: 5050
 ]
 
+{ #category : 'tests - jobs' }
+DsCollectionTest >> testErrorInASortBlockThatChoosesTheRanges [
+	"The ranges of a sort are chosen in this image. The error there is that of the user, and the job is closed."
+
+	| sorted stages |
+	sorted := (pool partition: #( 1 2 3 4 ) into: 4) sorted: [ :a :b | a foo < b foo ].
+	self
+		should: [ sorted asArray ]
+		raise: Error
+		whoseDescriptionIncludes: 'foo'
+		description: 'Not the error of the block'.
+	self assert: pool newestJob state equals: 'failed'.
+	stages := pool newestJob stages.
+	self assert: (stages collect: [ :each | each state ] as: Array) equals: #( 'done' 'not run' ).
+	stages do: [ :each | self assert: each pieces isNil ]
+]
+
 { #category : 'tests - results' }
 DsCollectionTest >> testFirst [
 
