@@ -49,9 +49,9 @@ DsTextPiece class >> path: aString from: start to: stop [
 
 { #category : 'accessing' }
 DsTextPiece >> blockSize [
-	"How many bytes are read at once."
+	"How many bytes are read at once. A larger block goes to the old space at once, which makes the collection of garbage slow."
 
-	^ 1024 * 1024
+	^ 128 * 1024
 ]
 
 { #category : 'enumerating' }

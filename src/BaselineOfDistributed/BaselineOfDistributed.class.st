@@ -23,10 +23,12 @@ BaselineOfDistributed >> baseline: spec [
 			spec
 				package: 'Distributed';
 				package: 'Distributed-Benchmarks' with: [ spec requires: #( 'Distributed' ) ];
+				package: 'Distributed-Checks' with: [ spec requires: #( 'Distributed' ) ];
 				package: 'Distributed-Tests' with: [ spec requires: #( 'Distributed' ) ].
 			spec
 				group: 'default' with: #( 'Distributed' );
 				group: 'tests' with: #( 'Distributed-Tests' );
 				group: 'benchmarks' with: #( 'Distributed-Benchmarks' );
-				group: 'all' with: #( 'default' 'tests' 'benchmarks' ) ]
+				group: 'checks' with: #( 'Distributed-Checks' );
+				group: 'all' with: #( 'default' 'tests' 'benchmarks' 'checks' ) ]
 ]
