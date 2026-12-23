@@ -204,12 +204,17 @@ DsPoolTest >> testTaskOfAKilledWorkerRunsAgain [
 
 { #category : 'tests - losses' }
 DsPoolTest >> testTaskThatCannotBeStoppedLosesItsWorker [
-	"The block given to ensure: runs when the task is cancelled, and never ends."
+	"The block given to ensure: runs when the task is cancelled, and never ends. A task that is cancelled before it has begun stops at once: so wait until it has."
 
-	| future |
+	| mark future |
+	mark := FileLocator temp asFileReference / ('distributed-' , UUID new asString).
 	pool start.
-	future := pool submit: [ [ 1 hour wait ] ensure: [ 1 hour wait ] ].
-	self waitUntil: [ pool workers anySatisfy: [ :each | each state = #busy ] ].
+	[
+		future := pool submit: [
+				          [
+					          mark ensureCreateFile.
+					          1 hour wait ] ensure: [ 1 hour wait ] ].
+		self waitUntil: [ mark exists ] ] ensure: [ mark ensureDelete ].
 	future cancel.
 	self waitUntil: [ pool lostWorkers size = 1 ].
 	self waitForWorkers
@@ -246,6 +251,22 @@ DsPoolTest >> testWorkerThatHangsIsReplaced [
 	DsLibC uniqueInstance kill: stopped signal: self stopSignal.
 	self assert: (future valueWithin: 20 seconds) equals: #done.
 	self waitUntil: [ (self isRunning: stopped) not ]
+]
+
+{ #category : 'tests' }
+DsPoolTest >> testWorkersDoNotCreateTheirSourceFiles [
+	"Two that did so at the same moment failed. Pharo 13 creates none."
+
+	| directory |
+	(SourceFile includesSelector: #ensureSourceFileCreated) ifFalse: [ ^ self skip ].
+	directory := (FileLocator temp asFileReference / ('distributed-' , UUID new asString)) ensureCreateDirectory.
+	[
+		(DsImageCopy to: directory / 'copy.image' onStart: [ ]) write.
+		self assertCollection: (directory files collect: [ :each | each basename ]) hasSameElements: {
+				'copy.image'.
+				'copy.changes'.
+				PharoFilesOpener default sourcesName asFileReference basename }.
+		directory files do: [ :each | self assert: each size > 0 ] ] ensure: [ directory ensureDeleteAll ]
 ]
 
 { #category : 'tests - end of the image' }

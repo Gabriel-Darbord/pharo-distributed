@@ -105,5 +105,17 @@ DsImageCopy >> write [
 	"Write the copy and answer its file. The image is stopped while the virtual machine writes, and at no other moment."
 
 	self snapshot ifTrue: [ self beginInCopy ].
+	self writeSourceFiles.
 	^ file
+]
+
+{ #category : 'writing' }
+DsImageCopy >> writeSourceFiles [
+	"From Pharo 14 on, an image that starts creates the files for its changes and its sources when it finds none, and fails when another image creates them at the same moment. Several workers start from one copy at once: so the files are there before them."
+
+	(SourceFile includesSelector: #ensureSourceFileCreated) ifFalse: [ ^ self ].
+	{
+		(file basenameWithoutExtension , '.changes').
+		PharoFilesOpener default sourcesName asFileReference basename } do: [ :name |
+		(SourceFile lookupFileNamed: name potentialLocations: { file parent }) ensureSourceFileCreated ]
 ]
