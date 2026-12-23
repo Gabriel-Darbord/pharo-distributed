@@ -354,8 +354,14 @@ DsTaskTest >> testWhenDone [
 
 { #category : 'tests - values' }
 DsTaskTest >> testWorkersAreOtherProcesses [
+	"Processes of two machines may have the same number."
 
-	self deny: (self valueOf: (self pool submit: [ DsLibC uniqueInstance processId ])) equals: DsLibC uniqueInstance processId
+	| who |
+	who := [
+		       {
+			       NetNameResolver localHostName.
+			       DsLibC uniqueInstance processId } ].
+	self deny: (self valueOf: (self pool submit: who)) equals: who value
 ]
 
 { #category : 'helpers' }

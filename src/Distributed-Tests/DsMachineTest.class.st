@@ -152,6 +152,18 @@ DsMachineTest >> testPackagesThatMayDiffer [
 ]
 
 { #category : 'tests' }
+DsMachineTest >> testPlacesInTheInspector [
+	"An address and a port have no order that every version of Pharo knows: the column sorts their text."
+
+	| column workers |
+	self startWorkers: 2.
+	column := (pool inspectionWorkers: SpPresenter new) columns last.
+	workers := pool workers asArray.
+	workers do: [ :each | self assert: (column readObject: each) equals: 'this machine:' , each place second printString ].
+	self assert: (workers sorted: column sortFunction) equals: (workers sorted: [ :a :b | a placeText <= b placeText ])
+]
+
+{ #category : 'tests' }
 DsMachineTest >> testWorkerWithOtherCode [
 
 	| worker |

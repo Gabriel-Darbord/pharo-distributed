@@ -224,6 +224,16 @@ DsWorkerProxy >> place [
 				  port } ]
 ]
 
+{ #category : 'accessing' }
+DsWorkerProxy >> placeText [
+	"The place for people, or nil."
+
+	^ self place ifNotNil: [ :place |
+			  '{1}:{2}' format: {
+					  (place first ifNil: [ 'this machine' ] ifNotNil: [ :address | NetNameResolver stringFromAddress: address ]).
+					  place second } ]
+]
+
 { #category : 'printing' }
 DsWorkerProxy >> printOn: aStream [
 

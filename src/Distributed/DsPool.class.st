@@ -457,7 +457,7 @@ DsPool >> inspectionWorkers: aBuilder [
 				  (DsJobReport bytes: [ :worker | worker peakMemory ] titled: 'Most memory').
 				  {
 					  'Place'.
-					  [ :worker | worker place ] } }
+					  [ :worker | worker placeText ] } }
 		  for: self newestJob
 		  builder: aBuilder
 ]
