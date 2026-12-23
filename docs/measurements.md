@@ -1,9 +1,62 @@
 # Measurements
 
-What a worker costs and what it costs to send objects. The design of the
-library follows from these figures.
+This page says when a pool is faster than a plain loop, what a worker costs,
+and what it costs to send objects. The design of the library follows from
+these figures. They come from a laptop with an Apple M5 Max processor, with
+Pharo 14, while other programs were running.
 
-To measure again, load the group `benchmarks` and evaluate:
+## Against a plain loop
+
+The plain loop does the same work in one image, without the library. To
+measure again, load the group `benchmarks` and evaluate:
+
+```smalltalk
+DsSpeed new report
+```
+
+Each time is the median of five runs, in milliseconds. In parentheses: how many
+times faster than the plain loop. Below 1, the pool is slower.
+
+| Work | plain loop, ms | 1 worker | 2 workers | 4 workers |
+| --- | ---: | ---: | ---: | ---: |
+| Compute: count the odd primes below 12000000 | 3060 | 3027 (1.01 times) | 1618 (1.89 times) | 832 (3.68 times) |
+| Exchange: sum 4000000 numbers by 1000000 keys, and keep the largest sum | 1624 | 3382 (0.48 times) | 2386 (0.68 times) | 1187 (1.37 times) |
+| Large answer: add 1 to 1000000 numbers, and bring all of them back | 4.9 | 373 (0.01 times) | 263 (0.02 times) | 199 (0.02 times) |
+| Small work: sum the squares of 10000 numbers | 0.1 | 3.0 (0.02 times) | 3.8 (0.02 times) | 4.4 (0.02 times) |
+
+An earlier report on the same laptop gave 3.29 times for the first line with
+four workers, and 1.03 times for the second.
+
+- **Much computing for each element:** the pool is faster, nearly by the number
+  of workers.
+- **Much data that changes worker:** each record is written to a file and read
+  again, which a plain loop does not do. One or two workers are slower than the
+  plain loop. Four are about as fast or a little faster. The pool is still
+  useful there when the data does not fit in the memory of one image.
+- **Little work, or a large answer:** the pool is much slower. Use a plain
+  loop.
+
+## More data than memory
+
+`DsMemoryCheck new report`, in the group `checks`, sorts and groups 16 million
+pairs of a number and a text of 100 characters. Two workers of 256 MB each do
+it.
+
+```
+Sort: 1602 MB exchanged, 3.1 times the memory of all workers, in 20 s, 0 MB written because the memory was short
+Group by key: 1602 MB exchanged, 3.1 times the memory of all workers, in 66 s, 1615 MB written because the memory was short
+worker-1 took at most 198 MB of 256
+worker-2 took at most 198 MB of 256
+0 workers lost
+The results are right
+```
+
+A sort writes sorted runs in any case, so it has nothing more to write when the
+memory is short. The memory of a worker is what the operating system counts.
+
+## What a worker and sending cost
+
+To measure again:
 
 ```smalltalk
 DsMeasure new report
@@ -12,11 +65,6 @@ DsMeasure new report
 It takes about a minute and answers the text below. Each time is the median of
 three to seven runs. "Socket" and "file" are two trips: to a worker and back,
 or a write and a read.
-
-## One report
-
-This report comes from a laptop with an Apple M5 Max processor, while other
-programs were running.
 
 Pharo 14 on MacOSX, image of 137 MB in memory
 

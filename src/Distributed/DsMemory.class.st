@@ -9,7 +9,8 @@ Class {
 	#name : 'DsMemory',
 	#superclass : 'Object',
 	#instVars : [
-		'threshold'
+		'threshold',
+		'nextCheck'
 	],
 	#category : 'Distributed-Jobs',
 	#package : 'Distributed',
@@ -28,6 +29,7 @@ DsMemory >> initialize [
 
 	| base limit |
 	super initialize.
+	nextCheck := 0.
 	Smalltalk garbageCollect.
 	base := self used.
 	limit := Smalltalk vm parameterAt: 67.
@@ -37,10 +39,12 @@ DsMemory >> initialize [
 
 { #category : 'testing' }
 DsMemory >> isShort [
-	"A collection of garbage is done when the threshold seems passed. It must free a good part, or the next one would come at once."
+	"A collection of garbage is done when the threshold seems passed. It must free a good part, or the next one would come at once.
+	The one who asks writes something to a file when I answer true. I do not look again before an eighth of the threshold was added: a collection takes long, and until then I would count again what is being written."
 
-	self used < threshold ifTrue: [ ^ false ].
+	self used < (threshold max: nextCheck) ifTrue: [ ^ false ].
 	Smalltalk garbageCollect.
+	nextCheck := self used + (threshold // 8).
 	^ self used > (threshold * 3 // 4)
 ]
 

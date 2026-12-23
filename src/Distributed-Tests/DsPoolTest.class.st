@@ -99,7 +99,7 @@ DsPoolTest >> testReplacedWorkerHasTheNewCode [
 		pool start.
 		self assert: ((pool submit: #answerForAWorker with: self class new) valueWithin: 20 seconds) equals: 41.
 		self class compile: 'answerForAWorker ^ 42' classified: 'generated'.
-		pool workers do: [ :each | DsLibC uniqueInstance kill: each pid ].
+		self processIds do: [ :each | DsLibC uniqueInstance kill: each ].
 		self waitUntil: [ pool lostWorkers size = 2 ].
 		self assert: ((pool submit: #answerForAWorker with: self class new) valueWithin: 20 seconds) equals: 42 ] ensure: [
 		self class removeSelector: #answerForAWorker ]
