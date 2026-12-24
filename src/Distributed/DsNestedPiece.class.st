@@ -29,6 +29,12 @@ DsNestedPiece >> forTask: aPlacement [
 	^ self class pieces: forTask
 ]
 
+{ #category : 'testing' }
+DsNestedPiece >> isKept [
+
+	^ pieces anySatisfy: [ :each | each isKept ]
+]
+
 { #category : 'enumerating' }
 DsNestedPiece >> keepPointsAndIndexesDo: aBlock [
 

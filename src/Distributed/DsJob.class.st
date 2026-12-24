@@ -216,6 +216,13 @@ DsJob >> inspectionStages: aBuilder [
 				  (DsJobReport bytes: [ :stage | stage counters bytesRead ] titled: 'Read').
 				  (DsJobReport bytes: [ :stage | stage counters bytesWritten ] titled: 'Written').
 				  (DsJobReport bytes: [ :stage | stage counters bytesSpilled ] titled: 'Spilled').
+				  {
+					  'Skew'.
+					  [ :stage | stage skew ratio ].
+					  [ :ratio | DsSkew textOfRatio: ratio ] }.
+				  {
+					  'From kept'.
+					  [ :stage | stage keptCount ] }.
 				  (DsJobReport seconds: [ :stage | stage slowestTask ifNotNil: [ :task | task seconds ] ] titled: 'Slowest task').
 				  {
 					  'From'.
@@ -415,7 +422,7 @@ DsJob >> submit: index of: aStage [
 	task lateness: [ :seconds | aStage isLate: seconds ].
 	future := futures add: task future.
 	pool submitTask: task.
-	aStage task: task startedAt: index label: piece label.
+	aStage task: task startedAt: index piece: piece.
 	future whenDone: [ :ended |
 			events nextPut: {
 					aStage.

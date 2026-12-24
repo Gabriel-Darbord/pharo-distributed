@@ -26,6 +26,12 @@ DsKeptPiece >> do: aBlock in: aRun [
 	aRun chunksOf: { part } do: [ :records | records do: aBlock ]
 ]
 
+{ #category : 'testing' }
+DsKeptPiece >> isKept [
+
+	^ true
+]
+
 { #category : 'accessing' }
 DsKeptPiece >> label [
 

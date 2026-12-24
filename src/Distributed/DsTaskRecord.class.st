@@ -10,6 +10,7 @@ Class {
 		'stage',
 		'index',
 		'label',
+		'isFromKept',
 		'task',
 		'workerNames',
 		'counters',
@@ -21,12 +22,12 @@ Class {
 }
 
 { #category : 'instance creation' }
-DsTaskRecord class >> stage: aNumber index: anInteger label: aString task: aTask [
+DsTaskRecord class >> stage: aNumber index: anInteger piece: aTaskPiece task: aTask [
 
 	^ self new
 		  setStage: aNumber
 		  index: anInteger
-		  label: aString
+		  piece: aTaskPiece
 		  task: aTask;
 		  yourself
 ]
@@ -59,6 +60,13 @@ DsTaskRecord >> endWith: aCounters [
 DsTaskRecord >> index [
 
 	^ index
+]
+
+{ #category : 'testing' }
+DsTaskRecord >> isFromKept [
+	"Whether the task began from a partition that was kept."
+
+	^ isFromKept
 ]
 
 { #category : 'accessing' }
@@ -96,11 +104,12 @@ DsTaskRecord >> seconds [
 ]
 
 { #category : 'initialization' }
-DsTaskRecord >> setStage: aNumber index: anInteger label: aString task: aTask [
+DsTaskRecord >> setStage: aNumber index: anInteger piece: aTaskPiece task: aTask [
 
 	stage := aNumber.
 	index := anInteger.
-	label := aString.
+	label := aTaskPiece label.
+	isFromKept := aTaskPiece isKept.
 	task := aTask.
 	state := 'running'
 ]

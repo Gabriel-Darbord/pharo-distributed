@@ -54,8 +54,9 @@ DsSaved >> fileFor: index [
 DsSaved >> forgetStorage: aStorage path: aPathOrNil [
 	"My files are on the machine of the pool, where no worker can lose them. Who cannot read them tries again, on another worker perhaps. When that does not help, I say so."
 
+	(self isIn: aStorage path: aPathOrNil) ifFalse: [ ^ self ].
 	failures := failures + 1.
-	(failures > 20 or: [ aPathOrNil isNotNil and: [ aPathOrNil asFileReference exists not ] ]) ifTrue: [
+	(failures > (self uses // 2 max: 20) or: [ aPathOrNil isNotNil and: [ aPathOrNil asFileReference exists not ] ]) ifTrue: [
 		super forgetStorage: aStorage path: nil ]
 ]
 
@@ -84,4 +85,10 @@ DsSaved >> signalGone [
 	DsError signal: (isDropped
 			 ifTrue: [ 'The files of this saved collection were dropped: ' ]
 			 ifFalse: [ 'The files of this saved collection are gone, or the workers cannot read them: ' ]) , label
+]
+
+{ #category : 'printing' }
+DsSaved >> title [
+
+	^ 'Saved: ' , label
 ]

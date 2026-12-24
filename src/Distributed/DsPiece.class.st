@@ -31,6 +31,13 @@ DsPiece >> forTask: aPlacement [
 	^ self forTask
 ]
 
+{ #category : 'testing' }
+DsPiece >> isKept [
+	"Whether I am, or hold, a partition that an earlier task kept."
+
+	^ false
+]
+
 { #category : 'enumerating' }
 DsPiece >> keepPointsAndIndexesDo: aBlock [
 	"I may hold pieces of other branches, where something is kept."

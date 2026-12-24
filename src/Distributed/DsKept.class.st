@@ -47,11 +47,28 @@ DsKept class >> pool: aPool label: aString goesToDisk: aBoolean [
 		  yourself
 ]
 
+{ #category : 'accessing' }
+DsKept >> bytesIn: aWorker [
+	"How much memory the worker uses for me."
+
+	^ self records inject: 0 into: [ :sum :each |
+			  (each holders identityIncludes: aWorker)
+				  ifTrue: [ sum + each bytes ]
+				  ifFalse: [ sum ] ]
+]
+
 { #category : 'changing' }
 DsKept >> clear [
 	"The workers are gone, and all that they had."
 
 	lock critical: [ records := Dictionary new ]
+]
+
+{ #category : 'printing' }
+DsKept >> countText [
+	"How many partitions are there, of how many."
+
+	^ self records size printString , (expected ifNil: [ '' ] ifNotNil: [ ' of ' , expected size printString ])
 ]
 
 { #category : 'accessing' }
@@ -143,6 +160,40 @@ DsKept >> initialize [
 	id := self class nextId
 ]
 
+{ #category : 'inspector' }
+DsKept >> inspectionPartitions: aBuilder [
+
+	<inspectorPresentationOrder: 0 title: 'Partitions'>
+	^ DsUserInterface
+		  tableOf: [ self records sort: [ :a :b | a bytes >= b bytes ] ]
+		  columns: {
+				  {
+					  'Partition'.
+					  [ :each | each index ] }.
+				  {
+					  'Records'.
+					  [ :each | each rows ] }.
+				  (DsJobReport bytes: [ :each | each bytes ] titled: 'Size').
+				  {
+					  'Uses'.
+					  [ :each | each uses ] }.
+				  {
+					  'Place'.
+					  [ :each | each placeText ] } }
+		  for: nil
+		  builder: aBuilder
+]
+
+{ #category : 'inspector' }
+DsKept >> inspectionReport: aBuilder [
+
+	<inspectorPresentationOrder: 1 title: 'Report'>
+	^ aBuilder newText
+		  text: self report;
+		  beNotEditable;
+		  yourself
+]
+
 { #category : 'planning' }
 DsKept >> isComplete [
 	"Whether every partition is kept somewhere."
@@ -205,12 +256,7 @@ DsKept >> printOn: aStream [
 	super printOn: aStream.
 	aStream
 		nextPut: $(;
-		print: self records size.
-	expected ifNotNil: [
-			aStream
-				nextPutAll: ' of ';
-				print: expected size ].
-	aStream
+		nextPutAll: self countText;
 		nextPutAll: ' partitions, ';
 		nextPutAll: label;
 		nextPut: $)
@@ -243,12 +289,32 @@ DsKept >> renew [
 			  old ]
 ]
 
+{ #category : 'printing' }
+DsKept >> report [
+	"Answer a text that says how much of me there is, how large each partition is, how often it was used and where it is."
+
+	^ (DsKeptReport on: self) text
+]
+
+{ #category : 'accessing' }
+DsKept >> rows [
+
+	^ self records inject: 0 into: [ :sum :each | sum + each rows ]
+]
+
 { #category : 'initialization' }
 DsKept >> setPool: aPool label: aString goesToDisk: aBoolean [
 
 	pool := aPool.
 	label := aString.
 	goesToDisk := aBoolean
+]
+
+{ #category : 'accessing' }
+DsKept >> skew [
+	"How the largest partition compares with the others."
+
+	^ DsSkew of: (self records collect: [ :each | each bytes ])
 ]
 
 { #category : 'planning' }
@@ -262,6 +328,12 @@ DsKept >> stepAt: offset [
 				  offset: offset
 				  goesToDisk: goesToDisk
 				  limit: pool keptMemory ]
+]
+
+{ #category : 'printing' }
+DsKept >> title [
+
+	^ 'Kept: ' , label
 ]
 
 { #category : 'accessing' }

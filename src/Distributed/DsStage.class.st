@@ -109,6 +109,12 @@ DsStage >> doneCount [
 	^ results ifNil: [ 0 ] ifNotNil: [ results count: [ :each | each isNotNil ] ]
 ]
 
+{ #category : 'private' }
+DsStage >> endedTasks [
+
+	^ self tasks select: [ :each | each counters isNotNil ]
+]
+
 { #category : 'accessing' }
 DsStage >> exchanges [
 	"Answer the exchanges I read from, each once, in the order of the branches."
@@ -185,11 +191,34 @@ DsStage >> isPrepared [
 	^ pieces isNotNil
 ]
 
+{ #category : 'testing' }
+DsStage >> isSkewed [
+	"Whether one task read many more rows than the others. With few rows that costs nothing."
+
+	| skew |
+	skew := self skew.
+	^ skew isLarge and: [ skew largest >= 1000 ]
+]
+
+{ #category : 'accessing' }
+DsStage >> keptCount [
+	"How many of my tasks began from a partition that was kept."
+
+	^ self tasks count: [ :each | each isFromKept ]
+]
+
 { #category : 'accessing' }
 DsStage >> label [
 	"What I read."
 
 	^ label
+]
+
+{ #category : 'accessing' }
+DsStage >> largestTask [
+	"The one that read the most rows, or nil before one has ended."
+
+	^ self endedTasks ifNotEmpty: [ :ended | ended detectMax: [ :each | each counters rowsRead ] ] ifEmpty: [ nil ]
 ]
 
 { #category : 'accessing' }
@@ -416,12 +445,17 @@ DsStage >> setNode: aNode output: anOutput [
 ]
 
 { #category : 'accessing' }
+DsStage >> skew [
+	"How the task that read the most rows compares with the others."
+
+	^ DsSkew of: (self endedTasks collect: [ :each | each counters rowsRead ])
+]
+
+{ #category : 'accessing' }
 DsStage >> slowestTask [
 	"The one that ran for the longest time, or nil before one has ended."
 
-	| ended |
-	ended := self tasks select: [ :each | each counters isNotNil ].
-	^ ended ifNotEmpty: [ ended detectMax: [ :each | each seconds ] ] ifEmpty: [ nil ]
+	^ self endedTasks ifNotEmpty: [ :ended | ended detectMax: [ :each | each seconds ] ] ifEmpty: [ nil ]
 ]
 
 { #category : 'accessing' }
@@ -436,12 +470,12 @@ DsStage >> state [
 ]
 
 { #category : 'changing' }
-DsStage >> task: aTask startedAt: index label: aString [
+DsStage >> task: aTask startedAt: index piece: aTaskPiece [
 
 	records at: index put: (DsTaskRecord
 			 stage: number
 			 index: index
-			 label: aString
+			 piece: aTaskPiece
 			 task: aTask).
 	inFlight add: index
 ]

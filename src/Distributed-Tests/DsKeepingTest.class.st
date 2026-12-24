@@ -407,6 +407,24 @@ DsKeepingTest >> testSavedGoesWithThePool [
 ]
 
 { #category : 'tests - saved' }
+DsKeepingTest >> testSavedIsNotGoneWhenOtherFilesAre [
+	"What other machines lose has nothing to do with it. A read that fails now and then is tried again."
+
+	| saved storage |
+	saved := self numbers saved.
+	storage := saved kept records first part storage.
+	100 timesRepeat: [ saved kept forgetStorage: 'another machine' path: nil ].
+	10 timesRepeat: [ saved kept forgetStorage: storage path: nil ].
+	self assert: saved sum equals: 5050.
+	20 timesRepeat: [ saved kept forgetStorage: storage path: nil ].
+	self
+		should: [ saved sum ]
+		raise: DsError
+		whoseDescriptionIncludes: 'cannot read them'
+		description: 'It says why'
+]
+
+{ #category : 'tests - saved' }
 DsKeepingTest >> testSavedKeepsTheCut [
 
 	| saved |

@@ -40,6 +40,13 @@ DsTaskPiece >> from [
 	^ from
 ]
 
+{ #category : 'testing' }
+DsTaskPiece >> isKept [
+	"Whether the task begins from something that is kept."
+
+	^ piece isKept
+]
+
 { #category : 'accessing' }
 DsTaskPiece >> label [
 

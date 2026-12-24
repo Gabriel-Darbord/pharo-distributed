@@ -68,30 +68,37 @@ DsJobReport >> cellsOf: aStage [
 		  ('{1}/{2}' format: {
 				   aStage doneCount.
 				   aStage taskCount }).
+		  (aStage keptCount = 0
+			   ifTrue: [ '-' ]
+			   ifFalse: [ aStage keptCount printString ]).
 		  (self class textOfSeconds: aStage seconds).
 		  counters rowsRead printString.
 		  counters rowsWritten printString.
 		  (self class textOfBytes: counters bytesRead).
 		  (self class textOfBytes: counters bytesWritten).
 		  (self class textOfBytes: counters bytesSpilled).
+		  aStage skew text.
 		  (self slowestOf: aStage) }
 ]
 
 { #category : 'private' }
-DsJobReport >> printTableOn: aStream [
-	"The columns are as wide as they must be. The last one is text of any length."
+DsJobReport >> printSkewOn: aStream [
+	"More workers do not help a stage that waits for one large task, so it gets a line of its own."
 
-	| rows widths |
-	rows := { self titles } , (job stages asArray collect: [ :each | self cellsOf: each ]).
-	widths := (1 to: self titles size) collect: [ :column | (rows collect: [ :row | (row at: column) size ]) max ].
-	rows do: [ :row |
-			row allButLast doWithIndex: [ :cell :column |
-					aStream
-						nextPutAll: (cell padLeftTo: (widths at: column));
-						nextPutAll: '  ' ].
+	job stages select: [ :each | each isSkewed ] thenDo: [ :each |
 			aStream
-				nextPutAll: row last;
+				nextPutAll: ('Stage {1} is skewed: task {2} read {3} rows, the one in the middle {4}.' format: {
+								 each number.
+								 each largestTask name.
+								 each skew largest.
+								 each skew middle });
 				cr ]
+]
+
+{ #category : 'private' }
+DsJobReport >> printTableOn: aStream [
+
+	(DsTextTable titles: self titles rows: (job stages collect: [ :each | self cellsOf: each ] as: Array)) printTableOn: aStream
 ]
 
 { #category : 'private' }
@@ -140,6 +147,7 @@ DsJobReport >> text [
 			  self printTitleOn: stream.
 			  stream cr.
 			  self printTableOn: stream.
+			  self printSkewOn: stream.
 			  stream
 				  cr;
 				  nextPutAll: job plan ]
@@ -148,5 +156,5 @@ DsJobReport >> text [
 { #category : 'private' }
 DsJobReport >> titles [
 
-	^ #( 'stage' 'state' 'tasks' 'time' 'rows in' 'rows out' 'read' 'written' 'spilled' 'slowest task' )
+	^ #( 'stage' 'state' 'tasks' 'from kept' 'time' 'rows in' 'rows out' 'read' 'written' 'spilled' 'skew' 'slowest task' )
 ]

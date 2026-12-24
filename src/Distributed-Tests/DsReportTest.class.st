@@ -18,6 +18,16 @@ DsReportTest class >> resources [
 	^ { DsPoolResource }
 ]
 
+{ #category : 'asserting' }
+DsReportTest >> assertTableHasRows: aTable [
+	"Each column has a text for a row, and can sort the rows."
+
+	self denyEmpty: aTable items.
+	aTable columns do: [ :column |
+			self assert: (column readObject: aTable items first) isString.
+			aTable items copy sort: column sortFunction ]
+]
+
 { #category : 'running' }
 DsReportTest >> setUp [
 
@@ -104,6 +114,27 @@ DsReportTest >> testReport [
 ]
 
 { #category : 'tests' }
+DsReportTest >> testReportOfAKeptCollection [
+
+	| kept report |
+	kept := (pool partition: (1 to: 100) into: 4) keep.
+	self assert: (kept kept report includesSubstring: 'Kept: Interval of 100 elements').
+	self assert: (kept kept report includesSubstring: '0 partitions').
+	2 timesRepeat: [ self assert: kept sum equals: 5050 ].
+	self assert: pool newestJob stages first keptCount equals: 4.
+	report := kept kept report.
+	self assert: (report includesSubstring: '4 of 4 partitions, 100 records').
+	self assert: (report includesSubstring: 'Used by 4 tasks').
+	self assert: (report lines count: [ :each | each includesSubstring: 'worker-' ]) equals: 4.
+	self assert: (pool keptReport includesSubstring: 'Kept: Interval of 100 elements').
+	self assert: (pool workers inject: 0 into: [ :sum :each | sum + (pool keptBytesOf: each) ]) equals: kept kept memoryBytes.
+	self assertTableHasRows: (kept kept inspectionPartitions: SpPresenter new).
+	self assertTableHasRows: (pool inspectionKept: SpPresenter new).
+	self assert: (kept kept inspectionReport: SpPresenter new) text equals: report.
+	kept drop
+]
+
+{ #category : 'tests' }
 DsReportTest >> testRunningJob [
 
 	| job future |
@@ -119,22 +150,35 @@ DsReportTest >> testRunningJob [
 ]
 
 { #category : 'tests' }
+DsReportTest >> testSkewedPartition [
+
+	| kept |
+	kept := ((pool partition: (1 to: 5000)) collect: [ :each |
+			         (each \\ 10 = 0
+				          ifTrue: [ each ]
+				          ifFalse: [ 1 ]) -> each ]) partitionedByKey: 5.
+	kept := kept keep.
+	self assert: kept size equals: 5000.
+	self assert: pool newestJob stages last isSkewed.
+	self assert: (pool newestJob report includesSubstring: 'Stage 2 is skewed: task 2-').
+	self deny: pool newestJob stages first isSkewed.
+	self assert: kept kept skew isLarge.
+	self assert: (kept kept report includesSubstring: 'Skewed: the largest partition').
+	kept drop
+]
+
+{ #category : 'tests' }
 DsReportTest >> testTablesOfTheInspector [
 
-	| job tables |
+	| job |
 	self sums asArray.
 	job := pool newestJob.
-	tables := {
-		          (job inspectionStages: SpPresenter new).
-		          (job inspectionTasks: SpPresenter new).
-		          (job stages first inspectionTasks: SpPresenter new).
-		          (pool inspectionJobs: SpPresenter new).
-		          (pool inspectionWorkers: SpPresenter new) }.
-	tables do: [ :table |
-			self denyEmpty: table items.
-			table columns do: [ :column |
-					self assert: (column readObject: table items first) isString.
-					table items copy sort: column sortFunction ] ].
+	{
+		(job inspectionStages: SpPresenter new).
+		(job inspectionTasks: SpPresenter new).
+		(job stages first inspectionTasks: SpPresenter new).
+		(pool inspectionJobs: SpPresenter new).
+		(pool inspectionWorkers: SpPresenter new) } do: [ :table | self assertTableHasRows: table ].
 	self assert: (job inspectionReport: SpPresenter new) text equals: job report.
 	self assert: (self sums inspectionPlan: SpPresenter new) text equals: self sums plan
 ]

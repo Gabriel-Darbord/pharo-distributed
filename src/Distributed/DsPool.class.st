@@ -531,6 +531,35 @@ DsPool >> inspectionJobs: aBuilder [
 ]
 
 { #category : 'inspector' }
+DsPool >> inspectionKept: aBuilder [
+
+	<inspectorPresentationOrder: 2 title: 'Kept'>
+	^ DsUserInterface
+		  tableOf: [ kept asArray ]
+		  columns: {
+				  {
+					  'Partitions'.
+					  [ :each | each countText ] }.
+				  {
+					  'Records'.
+					  [ :each | each rows ] }.
+				  (DsJobReport bytes: [ :each | each memoryBytes ] titled: 'In memory').
+				  (DsJobReport bytes: [ :each | each diskBytes ] titled: 'On disk').
+				  {
+					  'Uses'.
+					  [ :each | each uses ] }.
+				  {
+					  'Skew'.
+					  [ :each | each skew ratio ].
+					  [ :ratio | DsSkew textOfRatio: ratio ] }.
+				  {
+					  'Collection'.
+					  [ :each | each title ] } }
+		  for: self newestJob
+		  builder: aBuilder
+]
+
+{ #category : 'inspector' }
 DsPool >> inspectionWorkers: aBuilder [
 
 	<inspectorPresentationOrder: 1 title: 'Workers'>
@@ -548,6 +577,7 @@ DsPool >> inspectionWorkers: aBuilder [
 					  [ :worker | worker taskCount ] }.
 				  (DsJobReport bytes: [ :worker | worker memory ] titled: 'Memory').
 				  (DsJobReport bytes: [ :worker | worker peakMemory ] titled: 'Most memory').
+				  (DsJobReport bytes: [ :worker | self keptBytesOf: worker ] titled: 'Kept').
 				  {
 					  'Place'.
 					  [ :worker | worker placeText ] } }
@@ -600,6 +630,13 @@ DsPool >> kept [
 	^ kept copy
 ]
 
+{ #category : 'kept' }
+DsPool >> keptBytesOf: aWorker [
+	"How much memory it uses for all that is kept."
+
+	^ kept asArray inject: 0 into: [ :sum :each | sum + (each bytesIn: aWorker) ]
+]
+
 { #category : 'settings' }
 DsPool >> keptMemory [
 
@@ -611,6 +648,13 @@ DsPool >> keptMemory: bytesOrNil [
 	"How much memory one worker may use for the partitions that it keeps, of all collections together. With nil, the default, it is a third of what the copy of this image leaves of #memoryLimit. 0 keeps nothing in memory."
 
 	keptMemory := bytesOrNil
+]
+
+{ #category : 'kept' }
+DsPool >> keptReport [
+	"Answer a text with a line for each collection that keeps its partitions: how much of it is in memory and on disk, and how often it was used. #kept answers what tells more of each."
+
+	^ DsKeptReport textOfAll: kept asArray
 ]
 
 { #category : 'collections' }
