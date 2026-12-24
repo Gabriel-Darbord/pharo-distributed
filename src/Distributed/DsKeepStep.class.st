@@ -58,6 +58,18 @@ DsKeepStep >> into: aBlock in: aRun [
 	^ [ :each | writer add: each ]
 ]
 
+{ #category : 'testing' }
+DsKeepStep >> keepsKeys [
+
+	^ true
+]
+
+{ #category : 'testing' }
+DsKeepStep >> keepsPlaces [
+
+	^ true
+]
+
 { #category : 'keeping' }
 DsKeepStep >> keptPieceIn: aRun [
 

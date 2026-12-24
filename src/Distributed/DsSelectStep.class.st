@@ -24,6 +24,18 @@ DsSelectStep >> into: aBlock in: aRun [
 	^ [ :each | (function value: each) == answer ifTrue: [ aBlock value: each ] ]
 ]
 
+{ #category : 'testing' }
+DsSelectStep >> keepsKeys [
+
+	^ true
+]
+
+{ #category : 'testing' }
+DsSelectStep >> keepsPlaces [
+
+	^ true
+]
+
 { #category : 'accessing' }
 DsSelectStep >> wanted: aBoolean [
 

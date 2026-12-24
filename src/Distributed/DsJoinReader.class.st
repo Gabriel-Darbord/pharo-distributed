@@ -24,44 +24,85 @@ DsJoinReader class >> keepsLeft: aBoolean keepsRight: anotherBoolean [
 ]
 
 { #category : 'private' }
-DsJoinReader >> cut: leftParts like: aWriter level: aLevel in: aRun into: aBlock [
+DsJoinReader >> cut: left like: aWriter level: aLevel in: aRun into: aBlock [
 	"The right side did not fit in the memory and is in smaller partitions. Cut the left side by the same hash, and join each partition alone."
 
 	| writer |
 	aWriter close.
 	writer := self writerIn: aRun level: aLevel.
-	aRun chunksOf: leftParts do: [ :records | records do: [ :each | writer add: each ] ].
+	left do: [ :each | writer add: each ] in: aRun.
 	writer close.
 	1 to: writer partitionCount do: [ :index |
 			self
-				read: (writer partsAt: index)
-				with: (aWriter partsAt: index)
+				join: (DsPartsFeed parts: (writer partsAt: index))
+				with: (DsPartsFeed parts: (aWriter partsAt: index))
 				level: aLevel + 1
 				in: aRun
 				into: aBlock ]
 ]
 
 { #category : 'private' }
-DsJoinReader >> passLeft: parts by: values in: aRun into: aBlock [
+DsJoinReader >> is: values tooLargeAt: aLevel in: aRun [
+	"One key cannot be cut."
+
+	^ values size > 1 and: [ aLevel < self deepestLevel and: [ aRun isMemoryShort ] ]
+]
+
+{ #category : 'operations' }
+DsJoinReader >> join: left with: right level: aLevel in: aRun into: aBlock [
+	"The two sides are feeds: they understand #do:in:."
+
+	| values writer count |
+	values := Dictionary new.
+	writer := nil.
+	count := 0.
+	right
+		do: [ :each |
+				writer ifNotNil: [ writer add: each ] ifNil: [
+						(values at: each key ifAbsentPut: [ OrderedCollection new ]) addLast: each value.
+						count := count + 1.
+						((count bitAnd: 255) = 0 and: [ self is: values tooLargeAt: aLevel in: aRun ]) ifTrue: [
+								writer := self writerOf: values in: aRun level: aLevel.
+								values := nil ] ] ]
+		in: aRun.
+	writer
+		ifNil: [
+				self
+					passLeft: left
+					by: values
+					in: aRun
+					into: aBlock ]
+		ifNotNil: [
+				self
+					cut: left
+					like: writer
+					level: aLevel
+					in: aRun
+					into: aBlock ]
+]
+
+{ #category : 'private' }
+DsJoinReader >> passLeft: left by: values in: aRun into: aBlock [
 
 	| matched |
 	matched := Set new.
-	aRun chunksOf: parts do: [ :records |
-			records do: [ :each |
-					| others |
-					others := values at: each key ifAbsent: [ nil ].
-					others
-						ifNil: [
-								keepsLeft ifTrue: [
-										aBlock value: each key -> {
-												each value.
-												nil } ] ]
-						ifNotNil: [
-								keepsRight ifTrue: [ matched add: each key ].
-								others do: [ :other |
-										aBlock value: each key -> {
-												each value.
-												other } ] ] ] ].
+	left
+		do: [ :each |
+				| others |
+				others := values at: each key ifAbsent: [ nil ].
+				others
+					ifNil: [
+							keepsLeft ifTrue: [
+									aBlock value: each key -> {
+											each value.
+											nil } ] ]
+					ifNotNil: [
+							keepsRight ifTrue: [ matched add: each key ].
+							others do: [ :other |
+									aBlock value: each key -> {
+											each value.
+											other } ] ] ]
+		in: aRun.
 	keepsRight ifFalse: [ ^ self ].
 	values keysAndValuesDo: [ :key :others |
 			(matched includes: key) ifFalse: [
@@ -75,39 +116,11 @@ DsJoinReader >> passLeft: parts by: values in: aRun into: aBlock [
 DsJoinReader >> read: aPiece in: aRun into: aBlock [
 
 	self
-		read: aPiece parts
-		with: aPiece others
+		join: (DsPartsFeed parts: aPiece parts)
+		with: (DsPartsFeed parts: aPiece others)
 		level: 1
 		in: aRun
 		into: aBlock
-]
-
-{ #category : 'private' }
-DsJoinReader >> read: leftParts with: rightParts level: aLevel in: aRun into: aBlock [
-
-	| values writer |
-	values := Dictionary new.
-	aRun chunksOf: rightParts do: [ :records |
-			writer ifNotNil: [ records do: [ :each | writer add: each ] ] ifNil: [
-					records do: [ :each | (values at: each key ifAbsentPut: [ OrderedCollection new ]) addLast: each value ].
-					(values size > 1 and: [ aLevel < self deepestLevel and: [ aRun isMemoryShort ] ]) ifTrue: [
-							writer := self writerIn: aRun level: aLevel.
-							values keysAndValuesDo: [ :key :all | all do: [ :each | writer add: key -> each ] ].
-							values := nil ] ] ].
-	writer
-		ifNil: [
-				self
-					passLeft: leftParts
-					by: values
-					in: aRun
-					into: aBlock ]
-		ifNotNil: [
-				self
-					cut: leftParts
-					like: writer
-					level: aLevel
-					in: aRun
-					into: aBlock ]
 ]
 
 { #category : 'initialization' }
@@ -121,4 +134,14 @@ DsJoinReader >> setKeepsLeft: aBoolean keepsRight: anotherBoolean [
 DsJoinReader >> writerIn: aRun level: aLevel [
 
 	^ DsHashWriter in: aRun partitions: self smallerPartitions level: aLevel
+]
+
+{ #category : 'private' }
+DsJoinReader >> writerOf: values in: aRun level: aLevel [
+	"Write what was read up to now, and answer what writes the rest."
+
+	| writer |
+	writer := self writerIn: aRun level: aLevel.
+	values keysAndValuesDo: [ :key :all | all do: [ :each | writer add: key -> each ] ].
+	^ writer
 ]

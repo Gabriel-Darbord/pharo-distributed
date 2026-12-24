@@ -31,6 +31,13 @@ DsPiece >> forTask: aPlacement [
 	^ self forTask
 ]
 
+{ #category : 'enumerating' }
+DsPiece >> keepPointsAndIndexesDo: aBlock [
+	"I may hold pieces of other branches, where something is kept."
+
+	
+]
+
 { #category : 'accessing' }
 DsPiece >> label [
 	"Answer what a list of tasks says of me."
@@ -43,4 +50,11 @@ DsPiece >> readBy: aReader in: aRun into: aBlock [
 	"Give my elements to the block. The reader is that of the source or the exchange that I am a piece of."
 
 	aReader read: self in: aRun into: aBlock
+]
+
+{ #category : 'reading' }
+DsPiece >> rowsReadOf: anInteger [
+	"Answer how many rows count as read when I gave that many elements."
+
+	^ anInteger
 ]

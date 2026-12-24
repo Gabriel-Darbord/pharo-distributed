@@ -60,6 +60,13 @@ DsExchangeTest >> newRun [
 ]
 
 { #category : 'helpers' }
+DsExchangeTest >> pipelineOf: aNode [
+	"What a task does for a node that is a source with steps."
+
+	^ DsPipeline for: (aNode branchesIgnoringKept: true) first
+]
+
+{ #category : 'helpers' }
 DsExchangeTest >> plainJoin: left with: right keepsLeft: keepsLeft keepsRight: keepsRight [
 
 	^ Array streamContents: [ :stream |
@@ -93,6 +100,25 @@ DsExchangeTest >> read: aPiece with: aReader [
 	| run |
 	run := self newRun.
 	^ run execute: [ Array streamContents: [ :stream | aReader read: aPiece in: run into: [ :each | stream nextPut: each ] ] ]
+]
+
+{ #category : 'helpers' }
+DsExchangeTest >> runPieces: count of: aNode [
+	"Answer what each partition gives. All its elements come from sources."
+
+	| pipeline pieces |
+	pipeline := self pipelineOf: aNode.
+	pieces := (aNode branchesIgnoringKept: true) first positionsAndPiecesIn: nil.
+	self assert: pieces size equals: count.
+	^ pieces collect: [ :each |
+			  | run piece |
+			  run := self newRun.
+			  piece := DsTaskPiece
+				           branch: 1
+				           from: 0
+				           position: each key
+				           piece: (each value forTask: DsPlacement new).
+			  run execute: [ Array streamContents: [ :stream | pipeline read: piece in: run into: [ :element | stream nextPut: element ] ] ] ]
 ]
 
 { #category : 'running' }
@@ -138,6 +164,12 @@ DsExchangeTest >> sort: pieces by: aFunction partitions: count [
 ]
 
 { #category : 'helpers' }
+DsExchangeTest >> sourceOf: aCollection [
+
+	^ DsSource label: 'test' pieces: { (DsCollectionPiece on: aCollection asArray) }
+]
+
+{ #category : 'helpers' }
 DsExchangeTest >> sumsOf: pairs [
 
 	| sums |
@@ -151,6 +183,22 @@ DsExchangeTest >> tearDown [
 
 	directory ensureDeleteAll.
 	super tearDown
+]
+
+{ #category : 'tests' }
+DsExchangeTest >> testGroupInOnePartitionWithShortMemory [
+	"What is together already is grouped by a step. It writes files only when the memory is short."
+
+	| pairs |
+	pairs := self randomPairs: 6000 keys: 40.
+	#( 1000000 1 ) do: [ :period |
+			| result step |
+			self shortMemoryEach: period.
+			step := DsGroupStep label: 'sums' combiner: (DsReducer block: [ :a :b | a + b ]).
+			result := (self runPieces: 1 of: (DsStepNode input: (self sourceOf: pairs) step: step)) first.
+			self assert: result size equals: result asDictionary size.
+			self assert: result asDictionary equals: (self sumsOf: pairs).
+			self assertNothingIsLeftBut: 0 ]
 ]
 
 { #category : 'tests' }
@@ -202,6 +250,37 @@ DsExchangeTest >> testJoin [
 										 with: right
 										 keepsLeft: keepsLeft
 										 keepsRight: keepsRight) asBag ] ] ]
+]
+
+{ #category : 'tests' }
+DsExchangeTest >> testJoinInOneTask [
+	"Both sides are computed by the task that joins them, and each has a step that ends after the last element."
+
+	| left right |
+	left := (1 to: 600) collect: [ :each | each \\ 50 -> each ].
+	right := (1 to: 800) collect: [ :each | each \\ 71 * 2 -> each ].
+	#( 1000000 1 ) do: [ :period |
+			#( false true ) do: [ :keepsLeft |
+					#( false true ) do: [ :keepsRight |
+							| nodes joined |
+							self shortMemoryEach: period.
+							nodes := {
+								         left.
+								         right } collect: [ :each |
+								         DsStepNode
+									         input: (self sourceOf: each)
+									         step: (DsPartitionStep selector: #collectPartitions: block: [ :all | all ]) ].
+							joined := DsJoinNode
+								          label: 'join:'
+								          left: nodes first
+								          right: nodes second
+								          reader: (DsJoinReader keepsLeft: keepsLeft keepsRight: keepsRight).
+							self assert: (self runPieces: 1 of: joined) first asBag equals: (self
+									 plainJoin: left
+									 with: right
+									 keepsLeft: keepsLeft
+									 keepsRight: keepsRight) asBag.
+							self assertNothingIsLeftBut: 0 ] ] ]
 ]
 
 { #category : 'tests' }
@@ -329,6 +408,20 @@ DsExchangeTest >> testSortWithManyRuns [
 	elements := (1 to: 30000) collect: [ :each | random nextInteger: 100000 ].
 	self assert: (self sort: { elements } by: nil partitions: 2) equals: elements sorted.
 	self assertNothingIsLeftBut: 1
+]
+
+{ #category : 'tests' }
+DsExchangeTest >> testSpreadIsTheSameEachTime [
+	"A task that runs again must send each element where it went before."
+
+	| written |
+	written := (1 to: 2) collect: [ :time |
+			           | stored |
+			           stored := self write: (1 to: 1000) to: (DsSpreadOutput partitions: 7 hasFixedOrder: true).
+			           (1 to: 7) collect: [ :index |
+				           self read: (DsPartsPiece parts: (stored partsAt: index) others: #(  )) with: DsPartsReader new ] ].
+	self assert: written first equals: written second.
+	written first do: [ :each | self assert: (each size between: 142 and: 143) ]
 ]
 
 { #category : 'helpers' }

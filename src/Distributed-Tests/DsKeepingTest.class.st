@@ -136,6 +136,19 @@ DsKeepingTest >> testDropWhenNobodyHoldsTheCollection [
 ]
 
 { #category : 'tests' }
+DsKeepingTest >> testFewerPartitionsOfWhatIsKept [
+
+	| kept fewer |
+	kept := self numbers keep.
+	fewer := kept inPartitions: 2.
+	2 timesRepeat: [ self assert: fewer asArray equals: (1 to: 100) asArray ].
+	self assert: self computedCount equals: 5.
+	self killWorkerNamed: kept kept records first holders first name.
+	self assert: fewer asArray equals: (1 to: 100) asArray.
+	self assert: kept kept records size equals: 5
+]
+
+{ #category : 'tests' }
 DsKeepingTest >> testFirstKeepsNoHalfPartition [
 
 	| kept |
@@ -202,6 +215,21 @@ DsKeepingTest >> testLostWorkerLosesOnlyWhatItHad [
 	self assert: kept kept records size equals: 5 - count.
 	2 timesRepeat: [ self assert: kept asArray equals: (1 to: 100) asArray ].
 	self assert: self computedCount equals: 5 + count
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testLostWorkerOfAJoinThatMovesNothing [
+
+	| left right joined expected |
+	left := ((self numbers collect: [ :each | each \\ 13 -> each ]) partitionedByKey: 4) keep.
+	right := ((self numbers collect: [ :each | each \\ 7 -> each ]) partitionedByKey: 4) keepInMemory.
+	joined := left join: right.
+	expected := joined asBag.
+	self assert: joined asBag equals: expected.
+	self assert: pool newestJob stages size equals: 1.
+	2 timesRepeat: [
+			self killWorkerNamed: left kept records first holders first name.
+			self assert: joined asBag equals: expected ]
 ]
 
 { #category : 'tests' }

@@ -32,5 +32,5 @@ DsHashTarget >> finish [
 { #category : 'operations' }
 DsHashTarget >> open [
 
-	writer := DsHashWriter in: run partitions: output partitionCount
+	writer := output newWriterIn: run
 ]

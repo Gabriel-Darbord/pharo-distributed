@@ -376,9 +376,8 @@ DsJob >> submit: index of: aStage [
 	task := DsTask work: (DsStageTask
 			         program: aStage program
 			         piece: piece
-			         name: ('{1}-{2}' format: {
-						          aStage number.
-						          index })
+			         stage: aStage number
+			         partition: index
 			         directory: self directoryName).
 	task program: aStage program.
 	task placement: placement.

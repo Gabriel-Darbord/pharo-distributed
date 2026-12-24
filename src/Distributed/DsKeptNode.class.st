@@ -40,6 +40,18 @@ DsKeptNode >> branchesIgnoringKept: aBoolean [
 			  branch ]
 ]
 
+{ #category : 'partitions' }
+DsKeptNode >> cut [
+
+	^ input cut
+]
+
+{ #category : 'partitions' }
+DsKeptNode >> hasFixedOrder [
+
+	^ input hasFixedOrder
+]
+
 { #category : 'accessing' }
 DsKeptNode >> kept [
 

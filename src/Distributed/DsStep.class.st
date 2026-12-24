@@ -40,6 +40,20 @@ DsStep >> into: aBlock in: aRun [
 	^ self subclassResponsibility
 ]
 
+{ #category : 'testing' }
+DsStep >> keepsKeys [
+	"Whether a pair comes out with the key that it had, so that it is still in the partition of its key."
+
+	^ false
+]
+
+{ #category : 'testing' }
+DsStep >> keepsPlaces [
+	"Whether the same elements come out in the same order each time that a partition is computed. A block that answers a collection may answer a Set, whose order is another one in another image."
+
+	^ false
+]
+
 { #category : 'keeping' }
 DsStep >> keptPieceIn: aRun [
 	"Answer what my worker keeps of the elements that come out of me, or nil."

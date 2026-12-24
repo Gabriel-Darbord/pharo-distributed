@@ -42,13 +42,14 @@ DsStagePiece >> forTask: aPlacement [
 
 	branch keepPoints reverseDo: [ :each |
 		(each pieceAt: position for: aPlacement) ifNotNil: [ :found | ^ self begin: found after: each stepIndex ] ].
-	^ piece ifNotNil: [ self begin: (piece forTask: aPlacement) after: 0 ]
+	^ piece ifNotNil: [ (piece forTask: aPlacement) ifNotNil: [ :found | self begin: found after: 0 ] ]
 ]
 
 { #category : 'accessing' }
 DsStagePiece >> keepPointsAndIndexesDo: aBlock [
 
-	branch keepPoints do: [ :each | aBlock value: each value: (each indexAt: position) ]
+	branch keepPoints do: [ :each | aBlock value: each value: (each indexAt: position) ].
+	piece ifNotNil: [ piece keepPointsAndIndexesDo: aBlock ]
 ]
 
 { #category : 'initialization' }

@@ -29,6 +29,12 @@ DsSource >> branchesIgnoringKept: aBoolean [
 	^ { (DsBranch leaf: self) }
 ]
 
+{ #category : 'partitions' }
+DsSource >> hasFixedOrder [
+
+	^ true
+]
+
 { #category : 'accessing' }
 DsSource >> partitionCount [
 

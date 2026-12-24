@@ -10,7 +10,8 @@ Class {
 		'inputs',
 		'reader',
 		'partitionCount',
-		'output'
+		'output',
+		'cut'
 	],
 	#category : 'Distributed-Plan',
 	#package : 'Distributed',
@@ -33,6 +34,19 @@ DsExchange class >> label: aString inputs: nodes output: anOutput reader: aReade
 DsExchange >> branchesIgnoringKept: aBoolean [
 
 	^ { (DsBranch leaf: self) }
+]
+
+{ #category : 'partitions' }
+DsExchange >> cut [
+
+	^ cut
+]
+
+{ #category : 'partitions' }
+DsExchange >> cut: aCut [
+	"Where my pairs go, for a later exchange that would send them to the same places."
+
+	cut := aCut
 ]
 
 { #category : 'plan' }

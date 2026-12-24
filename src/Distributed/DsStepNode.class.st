@@ -27,6 +27,18 @@ DsStepNode >> branchesIgnoringKept: aBoolean [
 	^ (input branchesIgnoringKept: aBoolean) collect: [ :each | each with: step ]
 ]
 
+{ #category : 'partitions' }
+DsStepNode >> cut [
+
+	^ step keepsKeys ifTrue: [ input cut ]
+]
+
+{ #category : 'partitions' }
+DsStepNode >> hasFixedOrder [
+
+	^ step keepsPlaces and: [ input hasFixedOrder ]
+]
+
 { #category : 'accessing' }
 DsStepNode >> label [
 

@@ -28,11 +28,40 @@ DsNode >> branchesIgnoringKept: aBoolean [
 	^ self subclassResponsibility
 ]
 
+{ #category : 'partitions' }
+DsNode >> cut [
+	"Answer the DsCut that says in which partition each of my keys is, or nil when nothing says it."
+
+	^ nil
+]
+
+{ #category : 'partitions' }
+DsNode >> cutBy: aCut [
+	"Answer a node with my pairs, cut in this way. Nothing moves when they are already."
+
+	self cut = aCut ifTrue: [ ^ self ].
+	^ (DsExchange
+		   label: aCut label
+		   inputs: { self }
+		   output: aCut output
+		   reader: DsPartsReader new
+		   partitions: aCut partitionCount)
+		  cut: aCut;
+		  yourself
+]
+
 { #category : 'plan' }
 DsNode >> exchanges [
 	"When I am at the beginning of a branch: what must run before me."
 
 	^ #(  )
+]
+
+{ #category : 'partitions' }
+DsNode >> hasFixedOrder [
+	"Whether a partition of mine has its elements in the same order each time that it is computed."
+
+	^ false
 ]
 
 { #category : 'accessing' }
@@ -52,6 +81,13 @@ DsNode >> label [
 DsNode >> label: aString [
 
 	label := aString
+]
+
+{ #category : 'plan' }
+DsNode >> nestedBranches [
+	"When I am at the beginning of a branch: the branches that the same task computes to get my elements."
+
+	^ #(  )
 ]
 
 { #category : 'accessing' }

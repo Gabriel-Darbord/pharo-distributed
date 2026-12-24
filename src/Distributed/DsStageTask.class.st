@@ -7,7 +7,8 @@ Class {
 	#instVars : [
 		'programId',
 		'piece',
-		'name',
+		'stage',
+		'partition',
 		'directoryName'
 	],
 	#category : 'Distributed-Jobs',
@@ -16,12 +17,13 @@ Class {
 }
 
 { #category : 'instance creation' }
-DsStageTask class >> program: aProgram piece: aTaskPiece name: aString directory: aDirectoryName [
+DsStageTask class >> program: aProgram piece: aTaskPiece stage: stageNumber partition: index directory: aDirectoryName [
 
 	^ self new
 		  setProgramId: aProgram id
 		  piece: aTaskPiece
-		  name: aString
+		  stage: stageNumber
+		  partition: index
 		  directory: aDirectoryName;
 		  yourself
 ]
@@ -29,7 +31,9 @@ DsStageTask class >> program: aProgram piece: aTaskPiece name: aString directory
 { #category : 'accessing' }
 DsStageTask >> label [
 
-	^ name
+	^ '{1}-{2}' format: {
+			  stage.
+			  partition }
 ]
 
 { #category : 'running' }
@@ -37,15 +41,18 @@ DsStageTask >> runOn: aWorker [
 
 	| run |
 	run := aWorker newRunIn: directoryName.
-	run name: name.
+	run
+		name: self label;
+		partition: partition.
 	^ (aWorker programAt: programId) run: piece in: run
 ]
 
 { #category : 'initialization' }
-DsStageTask >> setProgramId: anInteger piece: aTaskPiece name: aString directory: aDirectoryName [
+DsStageTask >> setProgramId: anInteger piece: aTaskPiece stage: stageNumber partition: index directory: aDirectoryName [
 
 	programId := anInteger.
 	piece := aTaskPiece.
-	name := aString.
+	stage := stageNumber.
+	partition := index.
 	directoryName := aDirectoryName
 ]

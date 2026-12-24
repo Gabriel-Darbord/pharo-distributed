@@ -33,9 +33,10 @@ DsPipeline >> beginningOf: aTaskPiece in: aRun [
 
 { #category : 'reading' }
 DsPipeline >> read: aTaskPiece in: aRun into: aBlock [
-	"Give what the steps make of the piece to the block."
+	"Give what the steps make of the piece to the block. The piece may hold others, which are read by pipelines of their own while mine runs."
 
-	| begin count |
+	| begin count outer |
+	outer := aRun position.
 	aRun position: aTaskPiece position.
 	begin := self beginningOf: aTaskPiece in: aRun.
 	count := 0.
@@ -45,7 +46,8 @@ DsPipeline >> read: aTaskPiece in: aRun into: aBlock [
 				next := (steps allButFirst: begin key) reverse inject: aBlock into: [ :following :step | step into: following in: aRun ].
 				begin value readBy: reader in: aRun into: [ :each |
 						count := count + 1.
-						next value: each ] ] ] ensure: [ aRun counters addRowsRead: count ]
+						next value: each ] ] ] ensure: [ aRun counters addRowsRead: (begin value rowsReadOf: count) ].
+	aRun position: outer
 ]
 
 { #category : 'initialization' }

@@ -111,9 +111,11 @@ DsStage >> doneCount [
 
 { #category : 'accessing' }
 DsStage >> exchanges [
-	"Answer the exchanges I read from."
+	"Answer the exchanges I read from, each once, in the order of the branches."
 
-	^ branches flatCollect: [ :each | each exchanges ] as: IdentitySet
+	^ (branches flatCollect: [ :each | each exchanges ] as: OrderedCollection)
+		  removeDuplicates;
+		  yourself
 ]
 
 { #category : 'operations' }
@@ -270,15 +272,17 @@ DsStage >> prepareIn: aJob [
 ]
 
 { #category : 'printing' }
-DsStage >> printBranch: aBranch on: aStream [
+DsStage >> printBranch: aBranch depth: anInteger on: aStream [
+	"What the same task does to get the elements of the leaf stands after it, one tab further."
 
 	aStream
-		tab;
+		tab: anInteger;
 		nextPutAll: aBranch leaf label;
 		cr.
+	aBranch leaf nestedBranches do: [ :each | self printBranch: each depth: anInteger + 1 on: aStream ].
 	aBranch steps do: [ :each |
 			aStream
-				tab;
+				tab: anInteger;
 				nextPutAll: each label;
 				cr ]
 ]
@@ -333,7 +337,7 @@ DsStage >> printPlanOn: aStream in: aJob [
 						print: index;
 						nextPut: $:;
 						cr ].
-			self printBranch: branch on: aStream ].
+			self printBranch: branch depth: 1 on: aStream ].
 	aStream
 		tab;
 		nextPutAll: output label;

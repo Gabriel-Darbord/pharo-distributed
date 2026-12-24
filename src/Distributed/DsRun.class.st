@@ -19,7 +19,8 @@ Class {
 		'name',
 		'fetcher',
 		'position',
-		'keptStore'
+		'keptStore',
+		'partition'
 	],
 	#classVars : [
 		'FileNumber'
@@ -194,6 +195,19 @@ DsRun >> newFile [
 ]
 
 { #category : 'accessing' }
+DsRun >> partition [
+	"The number of the partition that the task computes, the same one each time that it runs."
+
+	^ partition
+]
+
+{ #category : 'accessing' }
+DsRun >> partition: anInteger [
+
+	partition := anInteger
+]
+
+{ #category : 'accessing' }
 DsRun >> position [
 	"The place of the piece that is read among those of its branch."
 
@@ -230,6 +244,8 @@ DsRun >> setDirectory: aDirectory memory: aMemory [
 	directory := aDirectory.
 	memory := aMemory.
 	name := 'run'.
+	partition := 1.
+	position := 1.
 	storage := aDirectory fullName.
 	finishers := OrderedCollection new.
 	closers := OrderedCollection new.
