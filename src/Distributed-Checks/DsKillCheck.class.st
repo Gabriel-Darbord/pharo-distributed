@@ -44,7 +44,7 @@ DsKillCheck >> driveIn: aDirectory [
 DsKillCheck >> elements [
 	"Enough of them for a job of some tenths of a second."
 
-	^ 1 to: 3000000
+	^ 1 to: 12000000
 ]
 
 { #category : 'jobs' }
