@@ -22,7 +22,11 @@ Class {
 		'records',
 		'label',
 		'taskCount',
-		'state'
+		'state',
+		'node',
+		'misses',
+		'isDeep',
+		'programs'
 	],
 	#category : 'Distributed-Jobs',
 	#package : 'Distributed',
@@ -34,7 +38,7 @@ DsStage class >> node: aNode output: anOutput [
 	"The tasks compute the elements of the node and give them to the output."
 
 	^ self new
-		  setBranches: aNode branches output: anOutput;
+		  setNode: aNode output: anOutput;
 		  yourself
 ]
 
@@ -75,7 +79,7 @@ DsStage >> branches [
 	^ branches
 ]
 
-{ #category : 'operations' }
+{ #category : 'changing' }
 DsStage >> close [
 	"The job is over. Keep what tells of it, and let go of the data: a pool remembers its last jobs."
 
@@ -86,7 +90,8 @@ DsStage >> close [
 	(startedAt isNotNil and: [ endedAt isNil ]) ifTrue: [ endedAt := DateAndTime now ].
 	records do: [ :each | each end: 'stopped' ].
 	branches := #(  ).
-	pieces := output := program := nil.
+	programs := #(  ).
+	pieces := output := program := node := nil.
 	results ifNotNil: [ results do: [ :each | each ifNotNil: [ each forgetValue ] ] ]
 ]
 
@@ -108,7 +113,7 @@ DsStage >> doneCount [
 DsStage >> exchanges [
 	"Answer the exchanges I read from."
 
-	^ (branches collect: [ :each | each leaf ] as: IdentitySet) select: [ :each | each isExchange ]
+	^ branches flatCollect: [ :each | each exchanges ] as: IdentitySet
 ]
 
 { #category : 'operations' }
@@ -134,6 +139,19 @@ DsStage >> hasLostTooMuch [
 	"Results that are lost again and again have a reason that running once more does not remove."
 
 	^ losses > (results size * 5)
+]
+
+{ #category : 'initialization' }
+DsStage >> initialize [
+
+	super initialize.
+	inFlight := Set new.
+	records := OrderedDictionary new.
+	durations := #(  ).
+	losses := 0.
+	misses := Dictionary new.
+	isDeep := false.
+	programs := OrderedCollection new
 ]
 
 { #category : 'inspector' }
@@ -188,6 +206,17 @@ DsStage >> middleSeconds [
 	^ seconds ifNotEmpty: [ seconds sorted at: seconds size + 1 // 2 ] ifEmpty: [ nil ]
 ]
 
+{ #category : 'losses' }
+DsStage >> missed: index [
+	"What the task should have begun from is not kept any more. When that happens again and again, the memory is too small for what several jobs keep: then I read nothing that is kept."
+
+	misses at: index put: (misses at: index ifAbsent: [ 0 ]) + 1.
+	(misses at: index) > 2 ifTrue: [ isDeep := true ].
+	self readBranches.
+	pieces := nil.
+	program := nil
+]
+
 { #category : 'accessing' }
 DsStage >> missing [
 	"Answer the indexes of the wanted pieces that have no result and that no task computes."
@@ -219,13 +248,20 @@ DsStage >> pieces [
 	^ pieces
 ]
 
-{ #category : 'operations' }
+{ #category : 'planning' }
 DsStage >> prepareIn: aJob [
 	"Ask for the pieces: what I read is there. Again when something was lost, since the files are others then. A sort compares elements to make its pieces, so the block of the user may fail here: then I hold no pieces."
 
 	| found |
 	found := OrderedCollection new.
-	branches doWithIndex: [ :branch :index | (branch leaf piecesIn: aJob) do: [ :each | found add: index -> each ] ].
+	branches doWithIndex: [ :branch :branchNumber |
+			(branch positionsAndPiecesIn: aJob) do: [ :each |
+					found add: (DsStagePiece
+							 branch: branch
+							 number: branchNumber
+							 position: each key
+							 piece: each value) ] ].
+	self tellKeptOf: found.
 	results ifNil: [
 			results := Array new: found size.
 			startedAt := DateAndTime now ].
@@ -313,7 +349,15 @@ DsStage >> program [
 { #category : 'accessing' }
 DsStage >> program: aProgram [
 
-	program := aProgram
+	program := aProgram.
+	programs add: aProgram
+]
+
+{ #category : 'accessing' }
+DsStage >> programs [
+	"The workers got one more each time that something was not kept any more."
+
+	^ programs
 ]
 
 { #category : 'accessing' }
@@ -326,6 +370,14 @@ DsStage >> progress [
 	^ count = 0
 		  ifTrue: [ 0 ]
 		  ifFalse: [ self doneCount / count min: 1 ]
+]
+
+{ #category : 'planning' }
+DsStage >> readBranches [
+	"What is kept changes the branches. The pieces stay the same ones, in the same order."
+
+	branches := node branchesIgnoringKept: isDeep.
+	label := ', ' join: (branches collect: [ :each | each leaf label ])
 ]
 
 { #category : 'accessing' }
@@ -352,15 +404,11 @@ DsStage >> seconds [
 ]
 
 { #category : 'initialization' }
-DsStage >> setBranches: anArray output: anOutput [
+DsStage >> setNode: aNode output: anOutput [
 
-	branches := anArray.
+	node := aNode.
 	output := anOutput.
-	inFlight := Set new.
-	records := OrderedDictionary new.
-	label := ', ' join: (branches collect: [ :each | each leaf label ]).
-	durations := #(  ).
-	losses := 0
+	self readBranches
 ]
 
 { #category : 'accessing' }
@@ -383,13 +431,13 @@ DsStage >> state [
 		  ifFalse: [ 'running' ]
 ]
 
-{ #category : 'operations' }
-DsStage >> task: aTask startedAt: index [
+{ #category : 'changing' }
+DsStage >> task: aTask startedAt: index label: aString [
 
 	records at: index put: (DsTaskRecord
 			 stage: number
 			 index: index
-			 label: (pieces at: index) value label
+			 label: aString
 			 task: aTask).
 	inFlight add: index
 ]
@@ -415,6 +463,17 @@ DsStage >> tasks [
 	"What is known of each task that was given to the pool, in the order of the pieces."
 
 	^ records values sort: [ :one :other | one index <= other index ]
+]
+
+{ #category : 'planning' }
+DsStage >> tellKeptOf: stagePieces [
+	"A collection that is kept learns here which partitions it has."
+
+	| indexes |
+	indexes := IdentityDictionary new.
+	stagePieces do: [ :each |
+		each keepPointsAndIndexesDo: [ :point :index | (indexes at: point kept ifAbsentPut: [ OrderedCollection new ]) add: index ] ].
+	indexes keysAndValuesDo: [ :kept :all | kept expect: all asSet asArray sorted ]
 ]
 
 { #category : 'accessing' }

@@ -192,5 +192,5 @@ DsHandshake >> timeLimit [
 DsHandshake >> version [
 	"Two sides of different versions refuse each other."
 
-	^ 1
+	^ 2
 ]

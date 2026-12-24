@@ -17,7 +17,9 @@ Class {
 		'temporaries',
 		'storage',
 		'name',
-		'fetcher'
+		'fetcher',
+		'position',
+		'keptStore'
 	],
 	#classVars : [
 		'FileNumber'
@@ -53,6 +55,13 @@ DsRun >> atEnd: aBlock [
 DsRun >> canReach: aStorage [
 
 	^ fetcher isNotNil and: [ fetcher canReach: aStorage ]
+]
+
+{ #category : 'reading' }
+DsRun >> chunk: anInteger of: aMemoryPart [
+	"From the memory of another worker. Answer nil when it is not there any more."
+
+	^ fetcher ifNotNil: [ fetcher chunk: anInteger of: aMemoryPart ]
 ]
 
 { #category : 'operations' }
@@ -114,10 +123,23 @@ DsRun >> fetcher: aFetcher [
 	fetcher := aFetcher
 ]
 
-{ #category : 'operations' }
-DsRun >> finishSteps [
+{ #category : 'running' }
+DsRun >> finishingSteps: aBlock [
+	"The block reads a piece. Afterwards the steps that it prepared end. A step may read a piece of its own, whose steps end first."
 
-	finishers do: [ :each | each value ]
+	| outer |
+	outer := finishers.
+	finishers := OrderedCollection new.
+	aBlock value.
+	finishers do: [ :each | each value ].
+	finishers := outer
+]
+
+{ #category : 'reading' }
+DsRun >> hasStorage: aStorage [
+	"Whether I can read its files myself."
+
+	^ aStorage = storage
 ]
 
 { #category : 'accessing' }
@@ -132,6 +154,19 @@ DsRun >> keep: aFile [
 	"The file is a result: it stays when the task ends."
 
 	temporaries remove: aFile
+]
+
+{ #category : 'accessing' }
+DsRun >> keptStore [
+	"The DsKeptStore of my worker."
+
+	^ keptStore
+]
+
+{ #category : 'accessing' }
+DsRun >> keptStore: aStore [
+
+	keptStore := aStore
 ]
 
 { #category : 'accessing' }
@@ -158,27 +193,35 @@ DsRun >> newFile [
 				   self class nextFileNumber })
 ]
 
+{ #category : 'accessing' }
+DsRun >> position [
+	"The place of the piece that is read among those of its branch."
+
+	^ position
+]
+
+{ #category : 'accessing' }
+DsRun >> position: anInteger [
+
+	position := anInteger
+]
+
 { #category : 'files' }
-DsRun >> read: aPart from: position size: size [
+DsRun >> read: aPart from: offset size: size [
 	"From the storage of another worker. Answer nil when it is lost."
 
 	^ fetcher ifNotNil: [
 			  fetcher
 				  read: aPart path
 				  of: aPart storage
-				  from: position
+				  from: offset
 				  size: size ]
 ]
 
-{ #category : 'files' }
+{ #category : 'reading' }
 DsRun >> readerOf: aPart [
-	"A file of my own storage is read directly, and another one through its worker."
 
-	| readerClass |
-	readerClass := aPart storage = storage
-		               ifTrue: [ DsPartReader ]
-		               ifFalse: [ DsRemotePartReader ].
-	^ self closeAtEnd: (readerClass on: aPart in: self)
+	^ self closeAtEnd: (aPart readerIn: self)
 ]
 
 { #category : 'initialization' }

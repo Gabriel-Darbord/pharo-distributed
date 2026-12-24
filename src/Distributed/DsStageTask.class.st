@@ -6,7 +6,6 @@ Class {
 	#superclass : 'Object',
 	#instVars : [
 		'programId',
-		'branch',
 		'piece',
 		'name',
 		'directoryName'
@@ -17,12 +16,11 @@ Class {
 }
 
 { #category : 'instance creation' }
-DsStageTask class >> program: aProgram branch: anInteger piece: aPiece name: aString directory: aDirectoryName [
+DsStageTask class >> program: aProgram piece: aTaskPiece name: aString directory: aDirectoryName [
 
 	^ self new
 		  setProgramId: aProgram id
-		  branch: anInteger
-		  piece: aPiece
+		  piece: aTaskPiece
 		  name: aString
 		  directory: aDirectoryName;
 		  yourself
@@ -34,21 +32,20 @@ DsStageTask >> label [
 	^ name
 ]
 
-{ #category : 'operations' }
+{ #category : 'running' }
 DsStageTask >> runOn: aWorker [
 
 	| run |
 	run := aWorker newRunIn: directoryName.
 	run name: name.
-	^ (aWorker programAt: programId) run: piece branch: branch in: run
+	^ (aWorker programAt: programId) run: piece in: run
 ]
 
 { #category : 'initialization' }
-DsStageTask >> setProgramId: anInteger branch: aBranchNumber piece: aPiece name: aString directory: aDirectoryName [
+DsStageTask >> setProgramId: anInteger piece: aTaskPiece name: aString directory: aDirectoryName [
 
 	programId := anInteger.
-	branch := aBranchNumber.
-	piece := aPiece.
+	piece := aTaskPiece.
 	name := aString.
 	directoryName := aDirectoryName
 ]

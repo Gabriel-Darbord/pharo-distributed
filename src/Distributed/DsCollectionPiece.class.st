@@ -8,7 +8,8 @@ Class {
 	#superclass : 'DsPiece',
 	#instVars : [
 		'elements',
-		'bytes'
+		'bytes',
+		'count'
 	],
 	#category : 'Distributed-Sources',
 	#package : 'Distributed',
@@ -34,24 +35,26 @@ DsCollectionPiece >> forTask [
 	"Answer me as bytes. They are made when a task needs them, and not kept."
 
 	^ self class new
-		  setBytes: (DsSerializer bytesOf: elements);
+		  setBytes: (DsSerializer bytesOf: elements) count: count;
 		  yourself
 ]
 
 { #category : 'accessing' }
 DsCollectionPiece >> label [
 
-	^ elements size printString , ' elements'
+	^ count printString , ' elements'
 ]
 
 { #category : 'initialization' }
-DsCollectionPiece >> setBytes: aByteArray [
+DsCollectionPiece >> setBytes: aByteArray count: anInteger [
 
-	bytes := aByteArray
+	bytes := aByteArray.
+	count := anInteger
 ]
 
 { #category : 'initialization' }
 DsCollectionPiece >> setElements: anArray [
 
-	elements := anArray
+	elements := anArray.
+	count := anArray size
 ]

@@ -29,7 +29,8 @@ Class {
 		'isOutdated',
 		'taskCount',
 		'peakMemory',
-		'mustCompare'
+		'mustCompare',
+		'idleSince'
 	],
 	#category : 'Distributed-Pool',
 	#package : 'Distributed',
@@ -73,6 +74,7 @@ DsWorkerProxy >> descriptionAt: aKey [
 { #category : 'tasks' }
 DsWorkerProxy >> endAttempt [
 
+	(attempt task isNear: self) ifTrue: [ idleSince := Time millisecondClockValue ].
 	attempt := nil.
 	taskCount := taskCount + 1.
 	self isGone ifFalse: [ state := #idle ]
@@ -163,6 +165,15 @@ DsWorkerProxy >> isOutdated: aBoolean [
 DsWorkerProxy >> isStarting [
 
 	^ state = #starting
+]
+
+{ #category : 'accessing' }
+DsWorkerProxy >> keptPlace [
+	"What a DsMemoryPart says of the one who has it."
+
+	^ {
+		  self storage.
+		  name }
 ]
 
 { #category : 'accessing' }
@@ -275,6 +286,7 @@ DsWorkerProxy >> ready: aDictionary [
 
 	description := aDictionary.
 	mustCompare := description includesKey: #packages.
+	idleSince := Time millisecondClockValue.
 	state := #idle
 ]
 
@@ -312,6 +324,13 @@ DsWorkerProxy >> run: anAttempt [
 	state := #busy.
 	anAttempt task program ifNotNil: [ :program | self needProgram: program ].
 	self send: #task id: anAttempt id bytes: anAttempt task bytes
+]
+
+{ #category : 'time' }
+DsWorkerProxy >> secondsIdle [
+	"How long ago I had a task of my own. One that I took from a worker that has its data does not count: I may take the next one at once."
+
+	^ Time millisecondClockValue - idleSince / 1000.0
 ]
 
 { #category : 'time' }

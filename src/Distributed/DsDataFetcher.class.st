@@ -56,6 +56,14 @@ DsDataFetcher >> ask: aPlace for: aRequest [
 			  do: [ :error | nil ] ] ensure: [ isDone ifFalse: [ self forget: aPlace ] ]
 ]
 
+{ #category : 'private' }
+DsDataFetcher >> askPlacesOf: aStorage for: aRequest [
+	"One after the other, until one has it."
+
+	(places at: aStorage ifAbsent: [ #(  ) ]) do: [ :place | (self ask: place for: aRequest) ifNotNil: [ :bytes | ^ bytes ] ].
+	^ nil
+]
+
 { #category : 'operations' }
 DsDataFetcher >> canReach: aStorage [
 
@@ -65,6 +73,13 @@ DsDataFetcher >> canReach: aStorage [
 				  true ]
 				  on: NetworkError , DsRefused
 				  do: [ :error | false ] ]
+]
+
+{ #category : 'operations' }
+DsDataFetcher >> chunk: anInteger of: aMemoryPart [
+	"Answer the bytes, or nil when the worker does not have them any more."
+
+	^ self askPlacesOf: aMemoryPart holder for: (aMemoryPart requestFor: anInteger)
 ]
 
 { #category : 'operations' }
@@ -101,12 +116,11 @@ DsDataFetcher >> places: aDictionary [
 { #category : 'operations' }
 DsDataFetcher >> read: aPath of: aStorage from: position size: size [
 
-	(places at: aStorage ifAbsent: [ #(  ) ]) do: [ :place |
-			(self ask: place for: {
-					 aPath.
-					 position.
-					 size }) ifNotNil: [ :bytes | ^ bytes ] ].
-	^ nil
+	^ self askPlacesOf: aStorage for: {
+			  #file.
+			  aPath.
+			  position.
+			  size }
 ]
 
 { #category : 'initialization' }

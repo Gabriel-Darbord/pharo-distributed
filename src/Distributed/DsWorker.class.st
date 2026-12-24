@@ -18,7 +18,8 @@ Class {
 		'memory',
 		'fetcher',
 		'dataServer',
-		'handshake'
+		'handshake',
+		'keptStore'
 	],
 	#category : 'Distributed-Pool',
 	#package : 'Distributed',
@@ -179,6 +180,13 @@ DsWorker >> connectAs: aRole [
 ]
 
 { #category : 'private - pool' }
+DsWorker >> dataHost [
+	"The name for me of the machine of the pool, when I ask one of its workers for data."
+
+	^ configuration at: #dataHost ifAbsent: [ configuration at: #host ]
+]
+
+{ #category : 'private - pool' }
 DsWorker >> description [
 
 	| result |
@@ -194,12 +202,14 @@ DsWorker >> description [
 
 { #category : 'private - tasks' }
 DsWorker >> end: id with: aKind bytes: aByteArray [
-	"An answer goes once: the task may have been cancelled, or failed in a process that it started."
+	"An answer goes once: the task may have been cancelled, or failed in a process that it started. What I keep since the last answer goes first, so that the pool knows it when it gives the next tasks."
 
 	current = id ifFalse: [ ^ self ].
 	current := nil.
 	taskProcess := nil.
-	[ connection send: aKind id: id bytes: aByteArray ]
+	[
+		keptStore takeChanges ifNotEmpty: [ :changes | connection send: #kept id: 0 object: changes ].
+		connection send: aKind id: id bytes: aByteArray ]
 		on: ConnectionClosed
 		do: [ :error | "The process that reads knows it too" ]
 ]
@@ -223,6 +233,7 @@ DsWorker >> handle: aFrame [
 	aFrame kind = #program ifTrue: [ ^ programs at: aFrame id put: aFrame ].
 	aFrame kind = #forget ifTrue: [ ^ programs removeKey: aFrame id ifAbsent: [ ] ].
 	aFrame kind = #places ifTrue: [ ^ self places: aFrame object ].
+	aFrame kind = #drop ifTrue: [ ^ keptStore drop: aFrame id ].
 	aFrame kind = #clean ifTrue: [ ^ self remove: aFrame bytes utf8Decoded ]
 ]
 
@@ -268,6 +279,7 @@ DsWorker >> newRunIn: aDirectoryName [
 	^ (DsRun directory: self storage / aDirectoryName memory: self memory)
 		  storage: self storage fullName;
 		  fetcher: fetcher;
+		  keptStore: keptStore;
 		  yourself
 ]
 
@@ -286,13 +298,13 @@ DsWorker >> openConnection [
 
 { #category : 'private - pool' }
 DsWorker >> places: aDictionary [
-	"A place without an address is on the machine of the pool, whose name I know."
+	"A place without an address is on the machine of the pool."
 
 	fetcher ifNil: [ ^ self ].
 	fetcher places: (aDictionary collect: [ :all |
 				 all collect: [ :each |
 						 {
-							 (each first ifNil: [ configuration at: #host ]).
+							 (each first ifNil: [ self dataHost ]).
 							 each second } ] ])
 ]
 
@@ -392,7 +404,13 @@ DsWorker >> runTask: aFrame [
 DsWorker >> setConfiguration: aDictionary [
 
 	configuration := aDictionary.
-	programs := Dictionary new
+	programs := Dictionary new.
+	keptStore := DsKeptStore
+		             directory: self storage
+		             holder: {
+				             self storage fullName.
+				             self name }
+		             memory: [ self memory ]
 ]
 
 { #category : 'private - pool' }
@@ -410,7 +428,7 @@ DsWorker >> startBeating [
 
 { #category : 'private - pool' }
 DsWorker >> startDataServer [
-	"Only for a pool that has workers on several machines."
+	"The other workers read through it what I keep in memory, and those of other machines my files."
 
 	| secret dataHandshake |
 	secret := configuration at: #dataSecret ifAbsent: [ ^ self ].
@@ -420,7 +438,8 @@ DsWorker >> startDataServer [
 		              storage: self storage
 		              address: (configuration at: #dataAddress)
 		              port: (configuration at: #dataPort)
-		              handshake: dataHandshake
+		              handshake: dataHandshake.
+	dataServer keptStore: keptStore
 ]
 
 { #category : 'private - tasks' }

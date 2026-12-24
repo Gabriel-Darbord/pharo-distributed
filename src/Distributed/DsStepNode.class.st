@@ -21,10 +21,10 @@ DsStepNode class >> input: aNode step: aStep [
 		  yourself
 ]
 
-{ #category : 'accessing' }
-DsStepNode >> branches [
+{ #category : 'plan' }
+DsStepNode >> branchesIgnoringKept: aBoolean [
 
-	^ input branches collect: [ :each | each with: step ]
+	^ (input branchesIgnoringKept: aBoolean) collect: [ :each | each with: step ]
 ]
 
 { #category : 'accessing' }

@@ -14,11 +14,32 @@ Class {
 	#tag : 'Plan'
 }
 
-{ #category : 'accessing' }
+{ #category : 'plan' }
 DsNode >> branches [
 	"Answer the DsBranch that make my elements, in the order of my partitions."
 
+	^ self branchesIgnoringKept: false
+]
+
+{ #category : 'plan' }
+DsNode >> branchesIgnoringKept: aBoolean [
+	"What is kept makes branches shorter, but it may be gone before a task reads it. Branches that ignore it always lead to a result."
+
 	^ self subclassResponsibility
+]
+
+{ #category : 'plan' }
+DsNode >> exchanges [
+	"When I am at the beginning of a branch: what must run before me."
+
+	^ #(  )
+]
+
+{ #category : 'accessing' }
+DsNode >> kept [
+	"What keeps my partitions, or nil."
+
+	^ nil
 ]
 
 { #category : 'accessing' }
@@ -37,6 +58,20 @@ DsNode >> label: aString [
 DsNode >> partitionCount [
 
 	^ self subclassResponsibility
+]
+
+{ #category : 'plan' }
+DsNode >> piecesIn: aJob [
+	"What one task each reads, when I am at the beginning of a branch."
+
+	^ self subclassResponsibility
+]
+
+{ #category : 'plan' }
+DsNode >> positionsAndPiecesIn: aJob [
+	"When I am at the beginning of a branch: answer my pieces, each with its position. A position is always the same for the same elements."
+
+	^ (self piecesIn: aJob) collectWithIndex: [ :each :index | index -> each ]
 ]
 
 { #category : 'printing' }

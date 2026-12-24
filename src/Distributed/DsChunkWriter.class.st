@@ -17,6 +17,13 @@ Class {
 	#tag : 'Exchange'
 }
 
+{ #category : 'accessing' }
+DsChunkWriter class >> bytesWanted [
+	"How large a chunk should be: large enough that its header and its place in the lists are nothing, small enough that a task can hold one of each partition."
+
+	^ 128 * 1024
+]
+
 { #category : 'evaluating' }
 DsChunkWriter class >> in: aRun [
 
@@ -26,10 +33,10 @@ DsChunkWriter class >> in: aRun [
 ]
 
 { #category : 'accessing' }
-DsChunkWriter >> bytesWanted [
-	"How large a chunk should be: large enough that its header and its place in the lists are nothing, small enough that a task can hold one of each partition."
+DsChunkWriter class >> sizeAfter: count bytes: size [
+	"How many records the next chunk should have when that many of them made as many bytes."
 
-	^ 128 * 1024
+	^ (self bytesWanted * count // size max: 16) min: 4096
 ]
 
 { #category : 'accessing' }
@@ -67,10 +74,10 @@ DsChunkWriter >> isSpill: aBoolean [
 	isSpill := aBoolean
 ]
 
-{ #category : 'private' }
+{ #category : 'writing' }
 DsChunkWriter >> learnFrom: count bytes: size [
 
-	chunkSize := (self bytesWanted * count // size max: 16) min: 4096
+	chunkSize := self class sizeAfter: count bytes: size
 ]
 
 { #category : 'operations' }

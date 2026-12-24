@@ -49,24 +49,21 @@ DsLauncher class >> memoryOutsideOfOldSpace [
 
 { #category : 'private' }
 DsLauncher >> configurationOf: aName [
-	"What goes between processes of this machine is not encrypted."
+	"What goes between processes of this machine is not encrypted, unless they use the door that is open for the other machines."
 
-	| configuration |
-	configuration := {
-		                 (#host -> '127.0.0.1').
-		                 (#port -> port).
-		                 (#secret -> secret).
-		                 (#encrypts -> false).
-		                 (#name -> aName).
-		                 (#storage -> directory fullName).
-		                 (#isCopy -> imageFile isNil) } asDictionary.
-	dataSecret ifNotNil: [
-			configuration
-				at: #dataAddress put: dataAddress;
-				at: #dataPort put: 0;
-				at: #dataSecret put: dataSecret;
-				at: #dataEncrypts put: dataEncrypts ].
-	^ configuration
+	^ {
+		  (#host -> self localHost).
+		  (#port -> port).
+		  (#secret -> secret).
+		  (#encrypts -> false).
+		  (#name -> aName).
+		  (#storage -> directory fullName).
+		  (#isCopy -> imageFile isNil).
+		  (#dataHost -> self dataHost).
+		  (#dataAddress -> dataAddress).
+		  (#dataPort -> 0).
+		  (#dataSecret -> dataSecret).
+		  (#dataEncrypts -> dataEncrypts) } asDictionary
 ]
 
 { #category : 'accessing' }
@@ -89,11 +86,20 @@ DsLauncher >> copyImage [
 
 { #category : 'accessing' }
 DsLauncher >> dataAddress: aByteArray secret: aSecret encrypts: aBoolean [
-	"The workers let those of other machines read what they wrote, at this address and with this secret."
+	"The workers let others read what they have, at this address and with this secret. Without me, only those of this machine."
 
 	dataAddress := aByteArray.
 	dataSecret := aSecret.
 	dataEncrypts := aBoolean
+]
+
+{ #category : 'private' }
+DsLauncher >> dataHost [
+	"Where the workers of this machine find each other."
+
+	^ dataAddress = #[ 0 0 0 0 ]
+		  ifTrue: [ self localHost ]
+		  ifFalse: [ NetNameResolver stringFromAddress: dataAddress ]
 ]
 
 { #category : 'operations' }
@@ -110,6 +116,12 @@ DsLauncher >> imageFile: aFileReference [
 	imageFile := aFileReference
 ]
 
+{ #category : 'accessing' }
+DsLauncher >> localHost [
+
+	^ '127.0.0.1'
+]
+
 { #category : 'initialization' }
 DsLauncher >> setDirectory: aDirectory memory: bytes port: aPort secret: aSecret [
 
@@ -118,7 +130,8 @@ DsLauncher >> setDirectory: aDirectory memory: bytes port: aPort secret: aSecret
 	port := aPort.
 	secret := aSecret.
 	count := 0.
-	hasCopy := false
+	hasCopy := false.
+	self dataAddress: #[ 127 0 0 1 ] secret: aSecret encrypts: false
 ]
 
 { #category : 'operations' }

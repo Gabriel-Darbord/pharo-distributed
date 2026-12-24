@@ -9,7 +9,7 @@ I am a collection in partitions, which the workers of a pool compute. I hold no 
 	(counts sorted: [ :a :b | a value >= b value ]) first: 10.
 	pool stop
 
-The messages that answer another one of me do nothing yet: #collect:, #select:, #flatCollect:, #reduceByKey:, #groupByKey, #join:, #sorted:, #distinct, #, and others. Those that answer something else compute: #asArray, #size, #reduce:, #inject:into:combine:, #first:, #writeLinesTo:. Each of them computes from the beginning, since I keep nothing.
+The messages that answer another one of me do nothing yet: #collect:, #select:, #flatCollect:, #reduceByKey:, #groupByKey, #join:, #sorted:, #distinct, #, and others. Those that answer something else compute: #asArray, #size, #reduce:, #inject:into:combine:, #first:, #writeLinesTo:. Each of them computes from the beginning, or from what a collection before me keeps. #keep asks for that.
 
 Pairs are associations, a key and a value. #plan shows what would be done.
 
@@ -131,6 +131,13 @@ DsCollection >> distinct [
 		  each key ]
 ]
 
+{ #category : 'keeping' }
+DsCollection >> drop [
+	"Keep nothing of me from now on. I can still be computed."
+
+	self kept drop
+]
+
 { #category : 'private' }
 DsCollection >> exchange: aString combiner: aCombiner [
 
@@ -239,6 +246,13 @@ DsCollection >> isEmpty [
 	^ (self first: 1) isEmpty
 ]
 
+{ #category : 'keeping' }
+DsCollection >> isKept [
+	"Whether my partitions stay when they were computed."
+
+	^ node kept isNotNil and: [ node kept isDropped not ]
+]
+
 { #category : 'private' }
 DsCollection >> jobFor: anOutput [
 
@@ -266,6 +280,37 @@ DsCollection >> join: aCollection as: aString reader: aReader [
 			   output: (DsHashOutput partitions: count combiner: nil)
 			   reader: aReader
 			   partitions: count)
+]
+
+{ #category : 'keeping' }
+DsCollection >> keep [
+	"Answer a collection with my elements, whose partitions stay in the memory of the workers that compute them. The first job that needs a partition computes it, the later ones read it. What has no room in the memory goes to a file of the worker. See DsPool>>#keptMemory:.
+	That ends with #drop, when nobody holds the collection any more, or with the pool."
+
+	^ self keepOnDisk: true
+]
+
+{ #category : 'keeping' }
+DsCollection >> keepInMemory [
+	"As #keep, but what has no room in the memory is computed again each time."
+
+	^ self keepOnDisk: false
+]
+
+{ #category : 'private' }
+DsCollection >> keepOnDisk: aBoolean [
+
+	| kept |
+	kept := DsKept pool: pool label: node label goesToDisk: aBoolean.
+	pool addKept: kept.
+	^ self class pool: pool node: (DsKeptNode input: node kept: kept)
+]
+
+{ #category : 'keeping' }
+DsCollection >> kept [
+	"What is known of my partitions that are kept: a DsKept."
+
+	^ node kept ifNil: [ DsError signal: 'This collection was not asked to keep its partitions. What #keep answers was' ]
 ]
 
 { #category : 'by key' }

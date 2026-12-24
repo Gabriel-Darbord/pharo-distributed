@@ -40,6 +40,13 @@ DsStep >> into: aBlock in: aRun [
 	^ self subclassResponsibility
 ]
 
+{ #category : 'keeping' }
+DsStep >> keptPieceIn: aRun [
+	"Answer what my worker keeps of the elements that come out of me, or nil."
+
+	^ nil
+]
+
 { #category : 'accessing' }
 DsStep >> label [
 

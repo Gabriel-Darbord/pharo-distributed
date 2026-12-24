@@ -17,8 +17,9 @@ Class {
 	#instVars : [
 		'pool'
 	],
-	#category : 'Distributed-Checks',
-	#package : 'Distributed-Checks'
+	#category : 'Distributed-Checks-Failures',
+	#package : 'Distributed-Checks',
+	#tag : 'Failures'
 }
 
 { #category : 'initialization' }

@@ -29,22 +29,22 @@ DsExchange class >> label: aString inputs: nodes output: anOutput reader: aReade
 		  yourself
 ]
 
-{ #category : 'accessing' }
-DsExchange >> branches [
+{ #category : 'plan' }
+DsExchange >> branchesIgnoringKept: aBoolean [
 
 	^ { (DsBranch leaf: self) }
+]
+
+{ #category : 'plan' }
+DsExchange >> exchanges [
+
+	^ { self }
 ]
 
 { #category : 'accessing' }
 DsExchange >> inputs [
 
 	^ inputs
-]
-
-{ #category : 'testing' }
-DsExchange >> isExchange [
-
-	^ true
 ]
 
 { #category : 'accessing' }
@@ -66,7 +66,7 @@ DsExchange >> partsAt: index of: stored [
 	^ stored flatCollect: [ :each | each partsAt: index ]
 ]
 
-{ #category : 'accessing' }
+{ #category : 'plan' }
 DsExchange >> piecesIn: aJob [
 	"The tasks before me have ended. Answer what each of my partitions reads."
 

@@ -144,6 +144,35 @@ DsMachineTest >> testFilesGoWithTheJobAndTheWorker [
 ]
 
 { #category : 'tests' }
+DsMachineTest >> testKeptPartitionsOfOtherMachines [
+	"In memory and in files: each worker reads what the other one has, and what a lost one had is computed again."
+
+	| busy inMemory inFiles |
+	self startWorkers: 2.
+	inMemory := self sumsByKey keep.
+	self assertSums: inMemory.
+	pool keptMemory: 0.
+	inFiles := self sumsByKey keep.
+	self assertSums: inFiles.
+	self assert: inFiles kept diskBytes > 0.
+	busy := pool submit: [ 1 hour wait ].
+	self assertSums: inMemory.
+	self assertSums: inFiles.
+	self assert: inMemory kept uses equals: inMemory partitionCount.
+	processes first kill.
+	self waitUntil: [ pool lostWorkers size = 1 ].
+	self assert: inMemory kept isComplete not & inFiles kept isComplete not.
+	self joinWith: secret after: [ ].
+	self assertSums: inMemory.
+	self assertSums: inFiles.
+	inMemory drop.
+	inFiles drop.
+	busy cancel.
+	self waitUntil: [
+		(directory directories flatCollect: [ :each | each directories select: [ :kept | kept basename beginsWith: 'kept-' ] ]) isEmpty ]
+]
+
+{ #category : 'tests' }
 DsMachineTest >> testLocalAndOtherWorkersTogether [
 
 	pool stop.

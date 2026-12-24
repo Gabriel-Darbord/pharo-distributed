@@ -17,7 +17,9 @@ Class {
 		'losses',
 		'label',
 		'lateness',
-		'workerNames'
+		'workerNames',
+		'placement',
+		'waitingSince'
 	],
 	#category : 'Distributed-Tasks',
 	#package : 'Distributed',
@@ -71,6 +73,13 @@ DsTask >> isDone [
 	^ future isDone
 ]
 
+{ #category : 'placement' }
+DsTask >> isNear: aWorker [
+	"Whether no other worker has more reason to run me."
+
+	^ placement isNil or: [ placement isNear: aWorker ]
+]
+
 { #category : 'accessing' }
 DsTask >> label [
 
@@ -99,6 +108,13 @@ DsTask >> needsSecondAttempt [
 					  | attempt |
 					  attempt := attempts first.
 					  attempt isStopped not and: [ lateness value: attempt seconds ] ] ]
+]
+
+{ #category : 'accessing' }
+DsTask >> placement: aPlacement [
+	"The workers that have what I read."
+
+	placement := aPlacement
 ]
 
 { #category : 'printing' }
@@ -130,6 +146,12 @@ DsTask >> removeAttempt: anAttempt [
 	attempts remove: anAttempt ifAbsent: [ ]
 ]
 
+{ #category : 'accessing' }
+DsTask >> secondsOfWaiting [
+
+	^ Time millisecondClockValue - waitingSince / 1000.0
+]
+
 { #category : 'initialization' }
 DsTask >> setBytes: aByteArray label: aString [
 
@@ -138,7 +160,8 @@ DsTask >> setBytes: aByteArray label: aString [
 	future := DsFuture new.
 	attempts := OrderedCollection new.
 	losses := OrderedCollection new.
-	workerNames := #(  )
+	workerNames := #(  ).
+	waitingSince := Time millisecondClockValue
 ]
 
 { #category : 'accessing' }
@@ -152,6 +175,15 @@ DsTask >> timeLimit: aDuration [
 	"How long one attempt may run, or nil. The time in the queue does not count."
 
 	timeLimit := aDuration
+]
+
+{ #category : 'placement' }
+DsTask >> workerAmong: free of: all [
+	"Answer the free worker that should run me, or nil when I wait for a busy one."
+
+	^ placement
+		  ifNil: [ free first ]
+		  ifNotNil: [ (placement bestOf: free) ifNil: [ placement anyOf: free among: all after: self secondsOfWaiting ] ]
 ]
 
 { #category : 'attempts' }

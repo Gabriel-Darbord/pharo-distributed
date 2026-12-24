@@ -1,0 +1,365 @@
+"
+I test collections that keep their partitions. A partition that is computed leaves a file in the directory of marks, so I know how many times that happened.
+
+Each of my tests has a pool of its own: some of them end its workers, and all look at what is left.
+"
+Class {
+	#name : 'DsKeepingTest',
+	#superclass : 'TestCase',
+	#instVars : [
+		'pool',
+		'marks'
+	],
+	#category : 'Distributed-Tests-Collections',
+	#package : 'Distributed-Tests',
+	#tag : 'Collections'
+}
+
+{ #category : 'helpers' }
+DsKeepingTest >> computedCount [
+
+	^ marks files size
+]
+
+{ #category : 'accessing' }
+DsKeepingTest >> defaultTimeLimit [
+
+	^ 90 seconds
+]
+
+{ #category : 'helpers' }
+DsKeepingTest >> keptDirectories [
+
+	^ pool directory directories select: [ :each | each basename beginsWith: 'kept-' ]
+]
+
+{ #category : 'helpers' }
+DsKeepingTest >> killWorkerNamed: aName [
+	"Answer when the pool knows."
+
+	| worker count |
+	count := pool lostWorkers size.
+	worker := pool workers detect: [ :each | each name = aName ].
+	DsLibC uniqueInstance kill: worker process pid.
+	self waitUntil: [ pool lostWorkers size > count ]
+]
+
+{ #category : 'helpers' }
+DsKeepingTest >> numbers [
+	"The numbers up to 100, in 5 partitions. Each time that one is computed it leaves a mark."
+
+	| directory |
+	directory := marks.
+	^ (pool partition: (1 to: 100) into: 5) collectPartitions: [ :all |
+			  (directory / UUID new asString) ensureCreateFile.
+			  all ]
+]
+
+{ #category : 'running' }
+DsKeepingTest >> setUp [
+
+	super setUp.
+	pool := DsPool new
+		        workerCount: 2;
+		        memoryLimit: 512 * 1024 * 1024;
+		        start;
+		        yourself.
+	pool waitForWorkers: 2 within: 60 seconds.
+	marks := pool directory / 'marks'.
+	marks ensureCreateDirectory
+]
+
+{ #category : 'running' }
+DsKeepingTest >> tearDown [
+
+	pool ifNotNil: [ pool stop ].
+	super tearDown
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testBusyWorkerIsNotWaitedForLong [
+	"Its partitions are read by the other one, from its memory."
+
+	| kept busy names |
+	kept := self numbers keep.
+	kept sum.
+	self assert: (kept kept records collect: [ :each | each holders ] as: Set) size equals: 2.
+	busy := pool submit: [ 1 hour wait ].
+	self assert: kept sum equals: 5050.
+	self deny: busy isDone.
+	names := pool newestJob stages last tasks flatCollect: [ :each | each workerNames ].
+	self assert: names asSet size equals: 1.
+	self assert: self computedCount equals: 5.
+	busy cancel
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testChangedElementsDoNotChangeWhatIsKept [
+
+	| kept changed |
+	kept := (self numbers collect: [ :each | { each } ]) keep.
+	changed := kept collect: [ :each |
+			           each at: 1 put: 0.
+			           each first ].
+	3 timesRepeat: [
+			self assert: changed sum equals: 0.
+			self assert: (kept sum: [ :each | each first ]) equals: 5050 ]
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testDropLeavesNothing [
+
+	| kept |
+	pool keptMemory: 0.
+	kept := self numbers keep.
+	kept sum.
+	kept drop.
+	self deny: kept isKept.
+	self waitUntil: [ self keptDirectories isEmpty and: [ pool kept isEmpty ] ].
+	self assert: kept sum equals: 5050.
+	self assert: self computedCount equals: 10.
+	self assertEmpty: self keptDirectories
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testDropWhenNobodyHoldsTheCollection [
+
+	| kept |
+	pool keptMemory: 0.
+	kept := self numbers keep.
+	kept sum.
+	self assert: self keptDirectories size equals: 1.
+	kept := nil.
+	self waitUntil: [
+			Smalltalk garbageCollect.
+			pool kept isEmpty and: [ self keptDirectories isEmpty ] ]
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testFirstKeepsNoHalfPartition [
+
+	| kept |
+	kept := self numbers keep.
+	self assert: (kept first: 3) equals: #( 1 2 3 ).
+	self assertEmpty: kept kept records.
+	self assert: kept sum equals: 5050.
+	self assert: (kept first: 3) equals: #( 1 2 3 )
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testKeepOfWhatIsKept [
+
+	| inner outer |
+	inner := self numbers keep.
+	outer := (inner collect: [ :each | each * 2 ]) keep.
+	2 timesRepeat: [ self assert: outer sum equals: 10100 ].
+	self assert: inner sum equals: 5050.
+	self assert: self computedCount equals: 5.
+	inner drop.
+	self assert: outer sum equals: 10100.
+	self assert: self computedCount equals: 5.
+	self killWorkerNamed: outer kept records first holders first name.
+	self assert: outer sum equals: 10100
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testLaterJobsDoNotComputeAgain [
+
+	| kept |
+	kept := self numbers keep.
+	self assert: kept isKept.
+	self assert: self computedCount equals: 0.
+	3 timesRepeat: [ self assert: kept sum equals: 5050 ].
+	self assert: (kept collect: [ :each | each * 2 ]) sum equals: 10100.
+	self assert: kept asArray equals: (1 to: 100) asArray.
+	self assert: self computedCount equals: 5.
+	self assert: (kept kept records collect: [ :each | each uses ]) equals: #( 4 4 4 4 4 ).
+	self assert: (kept kept records collect: [ :each | each rows ]) equals: #( 20 20 20 20 20 ).
+	self assertEmpty: self keptDirectories
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testLostFile [
+
+	| kept |
+	pool keptMemory: 0.
+	kept := self numbers keep.
+	kept sum.
+	self keptDirectories first files first ensureDelete.
+	2 timesRepeat: [ self assert: kept sum equals: 5050 ].
+	self assert: self computedCount equals: 6
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testLostWorkerLosesOnlyWhatItHad [
+
+	| kept name count |
+	kept := self numbers keep.
+	kept sum.
+	name := kept kept records first holders first name.
+	count := kept kept records count: [ :each | each holders first name = name ].
+	self killWorkerNamed: name.
+	self assert: kept kept records size equals: 5 - count.
+	2 timesRepeat: [ self assert: kept asArray equals: (1 to: 100) asArray ].
+	self assert: self computedCount equals: 5 + count
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testLostWorkerOfAnExchangeAndASort [
+	"A partition that is computed again must hold what it held."
+
+	| sums sorted |
+	sums := ((self numbers collect: [ :each | each \\ 13 -> each ]) reduceByKey: [ :a :b | a + b ]) keep.
+	sorted := (self numbers sorted: [ :a :b | a > b ]) keepInMemory.
+	self assert: sums values sum equals: 5050.
+	self assert: sorted asArray equals: (100 to: 1 by: -1) asArray.
+	2 timesRepeat: [
+			self killWorkerNamed: sorted kept records first holders first name.
+			self assert: sums values sum equals: 5050.
+			self assert: sums size equals: 13.
+			self assert: sorted asArray equals: (100 to: 1 by: -1) asArray ]
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testLostWorkerWithFiles [
+	"The files of a worker of this machine stay."
+
+	| kept |
+	pool keptMemory: 0.
+	kept := self numbers keep.
+	kept sum.
+	pool workers do: [ :each | self killWorkerNamed: each name ].
+	self assert: kept sum equals: 5050.
+	self assert: self computedCount equals: 5
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testNewCodeComputesAgain [
+
+	| kept |
+	self class compile: 'answerForAWorker ^ 1' classified: 'generated'.
+	[
+		kept := ((pool partition: (1 to: 10) into: 5) collect: [ :each | DsKeepingTest new answerForAWorker ]) keep.
+		2 timesRepeat: [ self assert: kept sum equals: 10 ].
+		self class compile: 'answerForAWorker ^ 2' classified: 'generated'.
+		2 timesRepeat: [ self assert: kept sum equals: 20 ] ] ensure: [ self class removeSelector: #answerForAWorker ]
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testNoRoomGoesToFiles [
+
+	| kept |
+	pool keptMemory: 0.
+	kept := self numbers keep.
+	2 timesRepeat: [ self assert: kept asArray equals: (1 to: 100) asArray ].
+	self assert: self computedCount equals: 5.
+	self assert: kept kept memoryBytes equals: 0.
+	self assert: kept kept diskBytes > 0.
+	self assert: self keptDirectories size equals: 1
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testNoRoomIsComputedAgain [
+
+	| kept |
+	pool keptMemory: 0.
+	kept := self numbers keepInMemory.
+	2 timesRepeat: [ self assert: kept asArray equals: (1 to: 100) asArray ].
+	self assert: self computedCount equals: 10.
+	self assertEmpty: kept kept records.
+	self assertEmpty: self keptDirectories
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testNotAskedToKeep [
+
+	self deny: self numbers isKept.
+	self
+		should: [ self numbers drop ]
+		raise: DsError
+		whoseDescriptionIncludes: '#keep'
+		description: 'It says what to do'
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testPoolThatStartsAgain [
+
+	| kept |
+	kept := (pool partition: (1 to: 100)) keep.
+	kept sum.
+	pool stop.
+	self deny: pool directory exists.
+	self assertEmpty: kept kept records.
+	pool start.
+	2 timesRepeat: [ self assert: kept sum equals: 5050 ].
+	self assert: kept kept uses > 0
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testRoomForSome [
+	"What several collections keep pushes each other out of the memory, all the time."
+
+	| all |
+	pool keptMemory: 300.
+	all := (1 to: 4) collect: [ :factor |
+			       | products |
+			       products := self numbers collect: [ :each | each * factor ].
+			       factor odd
+				       ifTrue: [ products keep ]
+				       ifFalse: [ products keepInMemory ] ].
+	5 timesRepeat: [ all doWithIndex: [ :each :factor | self assert: each sum equals: 5050 * factor ] ].
+	self assert: self computedCount > 20
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testStagesBeforeWhatIsKeptDoNotRun [
+
+	| kept pairs |
+	pairs := self numbers collect: [ :each | each \\ 3 -> each ].
+	kept := (pairs reduceByKey: [ :a :b | a + b ]) keep.
+	self assert: kept asDictionary equals: {
+			(0 -> 1683).
+			(1 -> 1717).
+			(2 -> 1650) } asDictionary.
+	self assert: pool newestJob stages size equals: 2.
+	self assert: kept values sum equals: 5050.
+	self assert: pool newestJob stages size equals: 1.
+	self assert: self computedCount equals: 5
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testTasksGoWhereTheirDataIs [
+
+	| kept |
+	kept := self numbers keep.
+	kept sum.
+	kept sum.
+	self
+		assert: (pool newestJob stages last tasks collect: [ :each | each workerNames ] as: Array)
+		equals: (kept kept records collect: [ :each | each holders collect: [ :worker | worker name ] ] as: Array)
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testUnion [
+	"The partitions of both have numbers of their own."
+
+	| one both |
+	one := self numbers keep.
+	both := (one , (self numbers collect: [ :each | each + 100 ])) keep.
+	self assert: one sum equals: 5050.
+	2 timesRepeat: [ self assert: both asArray equals: (1 to: 200) asArray ].
+	self assert: both kept records size equals: 10.
+	self assert: self computedCount equals: 10.
+	self killWorkerNamed: both kept records last holders first name.
+	self assert: both asArray equals: (1 to: 200) asArray
+]
+
+{ #category : 'helpers' }
+DsKeepingTest >> waitUntil: aBlock [
+
+	| end |
+	end := Time millisecondClockValue + 60000.
+	[ aBlock value ] whileFalse: [
+			self assert: Time millisecondClockValue < end description: 'It took too long'.
+			20 milliSeconds wait ]
+]

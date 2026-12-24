@@ -17,14 +17,14 @@ Class {
 		'events',
 		'futures',
 		'isCancelled',
-		'bounds',
 		'startedAt',
 		'endedAt',
 		'output',
 		'node',
 		'stagesOfExchanges',
 		'plan',
-		'state'
+		'state',
+		'finalStage'
 	],
 	#category : 'Distributed-Jobs',
 	#package : 'Distributed',
@@ -40,23 +40,19 @@ DsJob class >> pool: aPool node: aNode output: anOutput [
 		  yourself
 ]
 
-{ #category : 'private' }
+{ #category : 'planning' }
 DsJob >> addStageFor: aNode output: anOutput [
-	"The stages before come first, so that a number is larger than those it depends on. An exchange that is read twice is done once."
+	"The stages before come first, so that a number is larger than those it depends on. When something that was kept has gone, more of them are added later."
 
 	| stage |
 	stage := DsStage node: aNode output: anOutput.
-	stage exchanges do: [ :exchange |
-			stagesOfExchanges
-				at: exchange
-				ifAbsent: [
-				stagesOfExchanges at: exchange put: (exchange inputs collect: [ :each | self addStageFor: each output: exchange output ]) ] ].
-	stages add: stage.
+	stage exchanges do: [ :each | self stagesFor: each ].
+	stages := stages copyWith: stage.
 	stage number: stages size.
 	^ stage
 ]
 
-{ #category : 'private' }
+{ #category : 'running' }
 DsJob >> advance: aStage [
 	"Submit what can run now: the missing tasks of the stage, or those of the stages before it."
 
@@ -67,13 +63,10 @@ DsJob >> advance: aStage [
 			before do: [ :each | self advance: each ].
 			(before allSatisfy: [ :each | each isComplete ]) ifFalse: [ ^ self ].
 			aStage prepareIn: self ].
-	aStage missing do: [ :index | self submit: index of: aStage ]
-]
-
-{ #category : 'accessing' }
-DsJob >> boundsOf: anExchange ifAbsentPut: aBlock [
-
-	^ bounds at: anExchange ifAbsentPut: aBlock
+	aStage missing do: [ :index |
+			(self submit: index of: aStage) ifFalse: [
+					aStage missed: index.
+					^ self advance: aStage ] ]
 ]
 
 { #category : 'operations' }
@@ -84,18 +77,18 @@ DsJob >> cancel [
 	events nextPut: nil
 ]
 
-{ #category : 'private' }
+{ #category : 'running' }
 DsJob >> close [
 	"Leave nothing behind: no task that still runs, no program in the workers, no file, no data here."
 
 	endedAt := DateAndTime now.
 	futures do: [ :each | each isDone ifFalse: [ each cancel ] ].
 	futures := IdentitySet new.
-	stages do: [ :each | each program ifNotNil: [ :program | pool forgetProgram: program ] ].
+	stages do: [ :stage | stage programs do: [ :each | pool forgetProgram: each ] ].
 	pool removeFilesOf: self.
 	plan := self plan.
 	stages do: [ :each | each close ].
-	node := output := bounds := stagesOfExchanges := nil
+	node := output := finalStage := stagesOfExchanges := nil
 ]
 
 { #category : 'private' }
@@ -141,11 +134,11 @@ DsJob >> execute: aBlock [
 			  self close ]
 ]
 
-{ #category : 'private' }
+{ #category : 'running' }
 DsJob >> handle: anEvent [
 	"A task has ended."
 
-	| stage index future |
+	| stage index future details |
 	isCancelled ifTrue: [ DsCancelled signal: 'The job was cancelled' ].
 	stage := anEvent first.
 	index := anEvent second.
@@ -153,12 +146,19 @@ DsJob >> handle: anEvent [
 	futures remove: future.
 	future hasFailed ifFalse: [ ^ stage resultAt: index put: future value ].
 	stage taskEnded: index.
-	(self missingDataOf: future error) ifNil: [ ^ future value ] ifNotNil: [ :details |
-			self
-				lost: details second
-				path: details third
-				for: stage
-				because: future ]
+	details := future error distributedDetails.
+	details isArray ifFalse: [ ^ future value ].
+	details first = #missingData ifTrue: [
+			^ self
+				  lost: details second
+				  path: details third
+				  for: stage
+				  at: index
+				  because: future ].
+	details first = #missingKept ifTrue: [
+			pool forgetKept: details second index: details third in: details fourth.
+			^ stage missed: index ].
+	future value
 ]
 
 { #category : 'inspector' }
@@ -221,22 +221,16 @@ DsJob >> isRunning [
 	^ startedAt isNotNil and: [ endedAt isNil ]
 ]
 
-{ #category : 'private' }
-DsJob >> lost: aStorage path: aPath for: aStage because: aFuture [
-	"The stage reads files that were lost. Make them again, and give its tasks the new ones."
+{ #category : 'running' }
+DsJob >> lost: aStorage path: aPath for: aStage at: index because: aFuture [
+	"The stage reads files that were lost. Make them again, and give its tasks the new ones. A file that kept a partition is not made again: the partition is computed."
 
+	(pool forgetKeptIn: aStorage path: aPath) ifTrue: [ ^ aStage missed: index ].
 	aStage forgetPieces.
 	aStage exchanges do: [ :exchange |
 			(self stagesFor: exchange) do: [ :each |
 					each forget: aStorage path: aPath.
 					each hasLostTooMuch ifTrue: [ aFuture value ] ] ]
-]
-
-{ #category : 'private' }
-DsJob >> missingDataOf: anError [
-	"Answer what a DsMissingData told of itself, or nil for any other error."
-
-	^ anError distributedDetails ifNotNil: [ :details | (details isArray and: [ details first = #missingData ]) ifTrue: [ details ] ]
 ]
 
 { #category : 'private' }
@@ -253,17 +247,15 @@ DsJob >> number [
 	^ number
 ]
 
-{ #category : 'operations' }
+{ #category : 'running' }
 DsJob >> pieceCount [
 	"Answer how many tasks the last stage has. The stages before it run now."
 
-	| last |
-	last := stages last.
-	last want: #(  ).
+	finalStage want: #(  ).
 	[
-		self advance: last.
-		last isPrepared ] whileFalse: [ self handle: self nextEvent ].
-	^ last pieces size
+		self advance: finalStage.
+		finalStage isPrepared ] whileFalse: [ self handle: self nextEvent ].
+	^ finalStage pieces size
 ]
 
 { #category : 'printing' }
@@ -312,13 +304,13 @@ DsJob >> report [
 	^ (DsJobReport on: self) text
 ]
 
-{ #category : 'operations' }
+{ #category : 'running' }
 DsJob >> run [
 	"Answer the value of each task of the last stage, in the order of the partitions."
 
 	^ self execute: [
-			  self complete: stages last.
-			  stages last values ]
+			  self complete: finalStage.
+			  finalStage values ]
 ]
 
 { #category : 'accessing' }
@@ -337,10 +329,9 @@ DsJob >> setPool: aPool node: aNode output: anOutput [
 	isCancelled := false.
 	events := AtomicSharedQueue new.
 	futures := IdentitySet new.
-	bounds := IdentityDictionary new.
-	stages := OrderedCollection new.
+	stages := #(  ).
 	stagesOfExchanges := IdentityDictionary new.
-	self addStageFor: node output: output
+	finalStage := self addStageFor: node output: output
 ]
 
 { #category : 'accessing' }
@@ -349,11 +340,16 @@ DsJob >> stages [
 	^ stages
 ]
 
-{ #category : 'accessing' }
+{ #category : 'planning' }
 DsJob >> stagesFor: anExchange [
-	"Answer the stages that write what the exchange moves, one for each of its inputs."
+	"Answer the stages that write what the exchange moves, one for each of its inputs. An exchange that is read twice is done once."
 
-	^ stagesOfExchanges at: anExchange
+	^ stagesOfExchanges
+		  at: anExchange
+		  ifAbsent: [
+		  stagesOfExchanges
+			  at: anExchange
+			  put: (anExchange inputs collect: [ :each | self addStageFor: each output: anExchange output ]) ]
 ]
 
 { #category : 'accessing' }
@@ -369,38 +365,43 @@ DsJob >> state [
 	^ state ifNil: [ 'waiting' ]
 ]
 
-{ #category : 'private' }
+{ #category : 'running' }
 DsJob >> submit: index of: aStage [
+	"Answer whether the task has something to begin from."
 
-	| piece task future |
+	| piece placement task future |
+	placement := DsPlacement new.
+	piece := ((aStage pieces at: index) forTask: placement) ifNil: [ ^ false ].
 	aStage program ifNil: [ aStage program: (pool programFor: (DsStageProgram branches: aStage branches output: aStage output)) ].
-	piece := aStage pieces at: index.
 	task := DsTask work: (DsStageTask
 			         program: aStage program
-			         branch: piece key
-			         piece: piece value forTask
+			         piece: piece
 			         name: ('{1}-{2}' format: {
 						          aStage number.
 						          index })
 			         directory: self directoryName).
 	task program: aStage program.
+	task placement: placement.
 	task timeLimit: pool taskTimeLimit.
 	task lateness: [ :seconds | aStage isLate: seconds ].
 	future := futures add: task future.
 	pool submitTask: task.
-	aStage task: task startedAt: index.
+	aStage task: task startedAt: index label: piece label.
 	future whenDone: [ :ended |
 			events nextPut: {
 					aStage.
 					index.
-					ended } ]
+					ended } ].
+	^ true
 ]
 
-{ #category : 'operations' }
+{ #category : 'running' }
 DsJob >> valuesFrom: start to: stop [
 	"Answer the values of these tasks of the last stage. For who does not need all of them."
 
-	stages last want: (start to: stop).
-	self complete: stages last.
-	^ (start to: stop) collect: [ :index | (stages last results at: index) value ]
+	| last |
+	last := finalStage.
+	last want: (start to: stop).
+	self complete: last.
+	^ (start to: stop) collect: [ :index | (last results at: index) value ]
 ]

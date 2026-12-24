@@ -34,6 +34,15 @@ DsPart >> path [
 	^ path
 ]
 
+{ #category : 'reading' }
+DsPart >> readerIn: aRun [
+	"A file of the storage of the run is read directly, and another one through its worker."
+
+	^ ((aRun hasStorage: storage)
+		   ifTrue: [ DsPartReader ]
+		   ifFalse: [ DsRemotePartReader ]) on: self in: aRun
+]
+
 { #category : 'accessing' }
 DsPart >> rows [
 

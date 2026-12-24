@@ -55,6 +55,12 @@ DsCounters >> addBytesWritten: anInteger [
 	bytesWritten := bytesWritten + anInteger
 ]
 
+{ #category : 'adding' }
+DsCounters >> addRowsRead: anInteger [
+
+	rowsRead := rowsRead + anInteger
+]
+
 { #category : 'accessing' }
 DsCounters >> bytesRead [
 

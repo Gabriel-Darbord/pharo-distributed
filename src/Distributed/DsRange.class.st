@@ -3,7 +3,7 @@ I am one partition of a sorted collection: what is not before the low bound, and
 "
 Class {
 	#name : 'DsRange',
-	#superclass : 'Object',
+	#superclass : 'DsPiece',
 	#instVars : [
 		'parts',
 		'low',
@@ -22,12 +22,6 @@ DsRange class >> parts: aCollection [
 	^ self new
 		  setParts: aCollection asArray;
 		  yourself
-]
-
-{ #category : 'sending' }
-DsRange >> forTask [
-
-	^ self
 ]
 
 { #category : 'accessing' }
