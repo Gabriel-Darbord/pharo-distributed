@@ -209,7 +209,7 @@ DsPool >> bring: aStored to: aFile with: aFetcher [
 				  of: aStored storage
 				  size: aStored bytes
 				  to: aFile ].
-	aStored path asFileReference moveTo: aFile.
+	DsSystem current insist: [ aStored path asFileReference moveTo: aFile ].
 	^ true
 ]
 
@@ -1010,7 +1010,7 @@ DsPool >> removeFilesOf: aJob [
 	self dispatch: [ workers do: [ :each | each isLocal ifFalse: [ each send: #clean id: 0 bytes: name utf8Encoded ] ] ].
 	[ DsSystem current insist: [ files ensureDeleteAll ] ]
 		on: Error
-		do: [ :error | self dispatch: [ files ensureDeleteAll ] ]
+		do: [ :error | self dispatch: [ self tryToRemove: files ] ]
 ]
 
 { #category : 'private - code' }
@@ -1247,6 +1247,14 @@ DsPool >> tickForever [
 	[
 		500 milliSeconds wait.
 		self dispatch: [ self tick ] ] repeat
+]
+
+{ #category : 'private' }
+DsPool >> tryToRemove: aDirectory [
+
+	[ aDirectory ensureDeleteAll ]
+		on: Error
+		do: [ :error | "A task still has a file open: it goes when I stop" ]
 ]
 
 { #category : 'private' }

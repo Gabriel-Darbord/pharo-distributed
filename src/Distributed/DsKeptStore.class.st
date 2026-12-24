@@ -51,6 +51,15 @@ DsKeptStore class >> directoryNameOf: id [
 	^ 'kept-' , id printString
 ]
 
+{ #category : 'private' }
+DsKeptStore class >> remove: aFileReference [
+	"A file, or a directory of files. What cannot go yet stays."
+
+	aFileReference isDirectory
+		ifTrue: [ self removeDirectory: aFileReference ]
+		ifFalse: [ self tryToRemove: aFileReference ]
+]
+
 { #category : 'dropping' }
 DsKeptStore class >> removeDirectoriesIn: aStorage besides: ids [
 	"A worker that is killed may leave files of a collection that was dropped, which nobody knows of. Remove the directories of all collections but these."
@@ -381,7 +390,10 @@ DsKeptStore >> removeEntry: aKey [
 { #category : 'dropping' }
 DsKeptStore >> removeFilesOf: id [
 
-	self class removeDirectory: directory / (self directoryNameOf: id)
+	| kept |
+	kept := directory / (self directoryNameOf: id).
+	self class remove: kept.
+	kept exists ifTrue: [ lock critical: [ unneeded add: kept fullName ] ]
 ]
 
 { #category : 'keeping' }
@@ -425,12 +437,12 @@ DsKeptStore >> takeChanges [
 
 { #category : 'dropping' }
 DsKeptStore >> taskEnded [
-	"No task runs now. So none writes what was dropped, and none reads a file that is not needed. A later task may still bring a partition of a collection that was dropped, for a job that began before that: the pool does not know it, and tells me again to drop it."
+	"No task runs now. So none writes what was dropped, and none reads a file that is not needed. A later task may still bring a partition of a collection that was dropped, for a job that began before that: the pool does not know it, and tells me again to drop it. On Windows a file that another worker reads stays: I try again after the next task."
 
 	lock critical: [
 			dropped := Set new.
-			unneeded do: [ :each | each asFileReference ensureDelete ].
-			unneeded := OrderedCollection new ]
+			unneeded do: [ :each | self class remove: each asFileReference ].
+			unneeded := unneeded select: [ :each | each asFileReference exists ] ]
 ]
 
 { #category : 'private' }

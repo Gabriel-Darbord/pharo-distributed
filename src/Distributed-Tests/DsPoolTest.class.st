@@ -90,6 +90,27 @@ DsPoolTest >> testDirectoryIsPrivate [
 ]
 
 { #category : 'tests' }
+DsPoolTest >> testDirectoryWithSpacesAndLetters [
+	"All files of the pool, its image among them, and those that a job writes."
+
+	| parent written |
+	parent := FileLocator temp asFileReference / ('distributed test ' , UUID new asString) / 'Été 日本'.
+	pool storageIn: parent.
+	pool start.
+	[
+		| sums |
+		sums := ((pool partition: (1 to: 100)) collect: [ :each | each \\ 7 -> each ]) reduceByKey: [ :a :b | a + b ].
+		self assert: (sums asArray inject: 0 into: [ :sum :each | sum + each value ]) equals: 5050.
+		written := (pool partition: #( 'é' )) writeLinesTo: parent / 'où'.
+		self assert: (pool linesOf: written) asArray equals: #( 'é' ).
+		self assertEmpty: pool lostWorkers.
+		pool stop.
+		self deny: pool directory exists ] ensure: [
+			pool stop.
+			parent parent ensureDeleteAll ]
+]
+
+{ #category : 'tests' }
 DsPoolTest >> testNewDirectoryIsNotAbandoned [
 	"The time of a file may be cut to whole seconds, and an image may make its directory at once."
 
@@ -197,7 +218,7 @@ DsPoolTest >> testTaskOfAKilledWorkerRunsAgain [
 			          (marks / DsSystem current processId printString) ensureCreateFile.
 			          marks files size = 1 ifTrue: [ 1 hour wait ].
 			          #done ].
-	self waitUntil: [ marks files notEmpty ].
+	self waitUntil: [ marks files isNotEmpty ].
 	DsSystem current kill: marks files first basename asInteger.
 	self assert: (future valueWithin: 20 seconds) equals: #done.
 	self assert: pool lostWorkers size equals: 1.
@@ -248,7 +269,7 @@ DsPoolTest >> testWorkerThatHangsIsReplaced [
 			          (marks / DsSystem current processId printString) ensureCreateFile.
 			          marks files size = 1 ifTrue: [ 1 hour wait ].
 			          #done ].
-	self waitUntil: [ marks files notEmpty ].
+	self waitUntil: [ marks files isNotEmpty ].
 	stopped := marks files first basename asInteger.
 	DsSystem current suspend: stopped.
 	self assert: (future valueWithin: 20 seconds) equals: #done.

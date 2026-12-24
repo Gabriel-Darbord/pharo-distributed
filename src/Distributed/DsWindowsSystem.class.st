@@ -23,6 +23,22 @@ DsWindowsSystem >> canLoad: aString [
 	^ (self library loadLibrary: (self wide: aString) flags: nextToIt + usualPlaces) isNull not
 ]
 
+{ #category : 'files' }
+DsWindowsSystem >> checkImageIn: aDirectory [
+	"The virtual machine writes nothing and says nothing when the path has more bytes. Other files may have longer ones."
+
+	| limit size |
+	limit := 259 - '/copy-99999.image' size.
+	size := aDirectory fullName utf8Encoded size.
+	size > limit ifTrue: [
+			DsError signal:
+				('The path {1} is too long for an image: it takes {2} bytes in UTF-8, and Windows allows {3}. Choose a shorter one with #storageIn:'
+					 format: {
+							 aDirectory fullName.
+							 size.
+							 limit }) ]
+]
+
 { #category : 'processes' }
 DsWindowsSystem >> commandOf: pid [
 

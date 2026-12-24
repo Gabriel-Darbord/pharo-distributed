@@ -28,6 +28,13 @@ DsSystem >> canLoad: aString [
 	^ self subclassResponsibility
 ]
 
+{ #category : 'files' }
+DsSystem >> checkImageIn: aDirectory [
+	"Signal an error when its path is too long for an image that the virtual machine writes there and starts."
+
+	
+]
+
 { #category : 'processes' }
 DsSystem >> commandOf: pid [
 	"Answer the command that started a process, or nil when none has this number."

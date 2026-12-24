@@ -82,14 +82,12 @@ DsLauncher >> copyFile [
 
 { #category : 'operations' }
 DsLauncher >> copyImage [
-	"Write a new copy. The one before it can go: the workers that started from it have read it whole, and one that has not is of no use any more."
+	"Write a new copy."
 
-	| old |
-	old := self copyFile.
 	count := count + 1.
 	(DsImageCopy to: self copyFile onStart: [ DsWorker startFromArguments: Smalltalk arguments ]) write.
 	hasCopy := true.
-	old ensureDelete
+	self removeOldCopies
 ]
 
 { #category : 'accessing' }
@@ -133,7 +131,18 @@ DsLauncher >> localHost [
 { #category : 'operations' }
 DsLauncher >> open [
 
+	imageFile ifNil: [ DsSystem current checkImageIn: directory ].
 	group open
+]
+
+{ #category : 'private' }
+DsLauncher >> removeOldCopies [
+	"The workers that started from them have read them whole, and one that has not is of no use any more. On Windows it keeps its copy open while it reads: that one goes with the next, or with my directory."
+
+	directory files select: [ :each | each extension = 'image' and: [ each ~= self copyFile ] ] thenDo: [ :each |
+			[ each ensureDelete ]
+				on: Error
+				do: [ :error | "It is still read" ] ]
 ]
 
 { #category : 'initialization' }

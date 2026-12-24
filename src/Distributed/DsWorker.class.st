@@ -128,7 +128,7 @@ DsWorker class >> startFromFile: aFileReference [
 
 	| configuration |
 	configuration := aFileReference readStreamDo: [ :stream | STON fromStream: stream ].
-	aFileReference ensureDelete.
+	DsSystem current insist: [ aFileReference ensureDelete ].
 	(self configuration: configuration) run
 ]
 

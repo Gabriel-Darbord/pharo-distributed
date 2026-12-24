@@ -605,7 +605,9 @@ DsCollection >> writeLinesTo: aDirectory [
 	directory ensureCreateDirectory.
 	[
 		names := (self jobFor: (DsLineOutput directory: directory distributedLocation)) run.
-		names doWithIndex: [ :each :index | directory / each renameTo: ('part-{1}.txt' format: { (index printPaddedWith: $0 to: 5) }) ] ]
-		ensure: [ directory files do: [ :each | (each basename beginsWith: '_') ifTrue: [ each ensureDelete ] ] ].
+		names doWithIndex: [ :each :index |
+			DsSystem current insist: [ directory / each renameTo: ('part-{1}.txt' format: { (index printPaddedWith: $0 to: 5) }) ] ] ]
+		ensure: [
+		directory files do: [ :each | (each basename beginsWith: '_') ifTrue: [ DsSystem current insist: [ each ensureDelete ] ] ] ].
 	^ directory
 ]
