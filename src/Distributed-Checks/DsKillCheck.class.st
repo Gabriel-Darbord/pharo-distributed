@@ -23,6 +23,13 @@ Class {
 	#tag : 'Failures'
 }
 
+{ #category : 'workers' }
+DsKillCheck >> addPidsOf: aPool to: seen [
+	"Each number with the last time when a worker had it. The system gives the number of a dead process to a new one, soon on Windows."
+
+	(self pidsOf: aPool) do: [ :each | seen at: each put: DateAndTime now ]
+]
+
 { #category : 'images' }
 DsKillCheck >> driveIn: aDirectory [
 	"In the image that will be killed: run jobs without end, and write who works for it."
@@ -89,16 +96,16 @@ DsKillCheck >> killWorkers: times [
 	expected := self expected.
 	pool := DsPool workers: workerCount.
 	directory := pool directory.
-	pids := Set new.
+	pids := Dictionary new.
 	rounds := 0.
 	[
 		(self resultIn: pool) asArray.
 		seconds := [ (self resultIn: pool) asArray ] timeToRun asMilliSeconds / 1000.0.
 		[ kills < times and: [ rounds < (times * 3) ] ] whileTrue: [
 				rounds := rounds + 1.
-				pids addAll: (self pidsOf: pool).
+				self addPidsOf: pool to: pids.
 				self round: pool within: seconds expecting: expected.
-				pids addAll: (self pidsOf: pool) ] ] ensure: [ pool stop ].
+				self addPidsOf: pool to: pids ] ] ensure: [ pool stop ].
 	^ '{1} workers ended in {2} jobs of about {3} s: {4} wrong results, {5} jobs that left files, {6} of {7} processes left, directory left: {8}'
 		  format: {
 				  kills.
@@ -148,9 +155,10 @@ DsKillCheck >> round: aPool within: seconds expecting: anArray [
 ]
 
 { #category : 'workers' }
-DsKillCheck >> runningOf: pids [
+DsKillCheck >> runningOf: seen [
+	"The numbers of the processes that still run. A process that started later is another one."
 
-	^ pids select: [ :each | DsSystem current isRunning: each ]
+	^ seen keys select: [ :each | DsSystem current isRunning: each since: (seen at: each) ]
 ]
 
 { #category : 'images' }
@@ -169,7 +177,7 @@ DsKillCheck >> secondsToEndAfterKilling [
 			            arguments: #( 'driver' )
 			            log: directory / 'driver.log'.
 		  self waitAtMost: 60 until: [ (directory / 'ready') exists ].
-		  pids := (directory / 'pids') contents lines collect: [ :each | each asInteger ].
+		  pids := ((directory / 'pids') contents lines collect: [ :each | each asInteger -> DateAndTime now ]) asDictionary.
 		  where := (directory / 'where') contents asFileReference.
 		  (random nextIntegerBetween: 1 and: 2000) milliSeconds wait.
 		  driver kill.

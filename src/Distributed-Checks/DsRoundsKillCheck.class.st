@@ -52,11 +52,11 @@ DsRoundsKillCheck >> check: seed [
 		        start;
 		        yourself.
 	files := pool directory.
-	pids := Set new.
+	pids := Dictionary new.
 	[
 		self run: seed in: pool collecting: pids.
 		self lookForKeptIn: pool after: seed.
-		pids addAll: (self pidsOf: pool) ] ensure: [ pool stop ].
+		self addPidsOf: pool to: pids ] ensure: [ pool stop ].
 	self lookFor: pids and: files after: seed
 ]
 
@@ -100,7 +100,7 @@ DsRoundsKillCheck >> killIn: aPool collecting: pids [
 
 	[
 		(random next * 3000) rounded milliSeconds wait.
-		pids addAll: (self pidsOf: aPool).
+		self addPidsOf: aPool to: pids.
 		self countKeptOf: aPool.
 		DsSystem current kill: ((self pidsOf: aPool) atRandom: random).
 		kills := kills + 1 ] repeat
@@ -144,7 +144,9 @@ DsRoundsKillCheck >> killInRunsFrom: first to: last [
 { #category : 'private' }
 DsRoundsKillCheck >> lookFor: pids and: files after: seed [
 
-	(self waitAtMost: 10 until: [ (self runningOf: pids) isEmpty ]) ifFalse: [ self note: 'processes are left' after: seed ].
+	| left |
+	(self waitAtMost: 10 until: [ (left := self runningOf: pids) isEmpty ]) ifFalse: [
+		self note: ('the processes {1} are left' format: { left }) after: seed ].
 	files exists ifTrue: [ self note: 'files are left' after: seed ]
 ]
 
