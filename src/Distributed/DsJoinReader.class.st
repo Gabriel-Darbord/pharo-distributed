@@ -53,13 +53,15 @@ DsJoinReader >> join: left with: right level: aLevel in: aRun into: aBlock [
 	"The two sides are feeds: they understand #do:in:."
 
 	| values writer count |
-	values := Dictionary new.
+	values := DsKeyTable new.
 	writer := nil.
 	count := 0.
 	right
 		do: [ :each |
 				writer ifNotNil: [ writer add: each ] ifNil: [
-						(values at: each key ifAbsentPut: [ OrderedCollection new ]) addLast: each value.
+						(values pairAt: each key)
+							ifNil: [ values addMissing: each key -> (OrderedCollection with: each value) ]
+							ifNotNil: [ :known | known value addLast: each value ].
 						count := count + 1.
 						((count bitAnd: 255) = 0 and: [ self is: values tooLargeAt: aLevel in: aRun ]) ifTrue: [
 								writer := self writerOf: values in: aRun level: aLevel.
@@ -88,26 +90,24 @@ DsJoinReader >> passLeft: left by: values in: aRun into: aBlock [
 	matched := Set new.
 	left
 		do: [ :each |
-				| others |
-				others := values at: each key ifAbsent: [ nil ].
-				others
+				(values pairAt: each key)
 					ifNil: [
 							keepsLeft ifTrue: [
 									aBlock value: each key -> {
 											each value.
 											nil } ] ]
-					ifNotNil: [
+					ifNotNil: [ :others |
 							keepsRight ifTrue: [ matched add: each key ].
-							others do: [ :other |
+							others value do: [ :other |
 									aBlock value: each key -> {
 											each value.
 											other } ] ] ]
 		in: aRun.
 	keepsRight ifFalse: [ ^ self ].
-	values keysAndValuesDo: [ :key :others |
-			(matched includes: key) ifFalse: [
-					others do: [ :other |
-							aBlock value: key -> {
+	values do: [ :others |
+			(matched includes: others key) ifFalse: [
+					others value do: [ :other |
+							aBlock value: others key -> {
 									nil.
 									other } ] ] ]
 ]
@@ -142,6 +142,6 @@ DsJoinReader >> writerOf: values in: aRun level: aLevel [
 
 	| writer |
 	writer := self writerIn: aRun level: aLevel.
-	values keysAndValuesDo: [ :key :all | all do: [ :each | writer add: key -> each ] ].
+	values do: [ :all | all value do: [ :each | writer add: all key -> each ] ].
 	^ writer
 ]

@@ -312,6 +312,34 @@ DsExchangeTest >> testLostFile [
 ]
 
 { #category : 'tests' }
+DsExchangeTest >> testManyKeysAreCombinedInTheEnd [
+	"The keys look all new when the first records are read, but the task has many more."
+
+	| pairs result |
+	pairs := OrderedCollection new.
+	1 to: 1200000 do: [ :each | pairs addLast: each \\ 100000 -> 1 ].
+	result := self exchange: { pairs } combiner: (DsReducer block: [ :a :b | a + b ]) partitions: 2.
+	self assert: runs first counters rowsWritten < 800000.
+	result := result flatCollect: [ :each | each ].
+	self assert: result size equals: 100000.
+	result do: [ :each | self assert: each value equals: 12 ]
+]
+
+{ #category : 'tests' }
+DsExchangeTest >> testNewKeysAreNotCombined [
+	"At first nearly all the keys are new, and the work to find that out is saved. Later they come again. The sums are right in any case."
+
+	| pairs result |
+	pairs := (1 to: 700000) collect: [ :each | each * 7919 \\ 500000 -> 1 ].
+	result := self exchange: { pairs } combiner: (DsReducer block: [ :a :b | a + b ]) partitions: 2.
+	self assert: runs first counters rowsWritten > 600000.
+	result := result flatCollect: [ :each | each ].
+	self assert: result size equals: 500000.
+	self assert: (result count: [ :each | each value = 2 ]) equals: 200000.
+	self assert: (result sum: [ :each | each value ]) equals: 700000
+]
+
+{ #category : 'tests' }
 DsExchangeTest >> testOneKeyWithShortMemory [
 	"No cut makes a single key smaller. The task must go on all the same."
 

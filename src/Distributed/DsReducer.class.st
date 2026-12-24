@@ -45,3 +45,9 @@ DsReducer >> stateFor: aValue [
 
 	^ aValue
 ]
+
+{ #category : 'combining' }
+DsReducer >> statePairFor: aPair [
+
+	^ aPair
+]

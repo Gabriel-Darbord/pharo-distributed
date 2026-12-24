@@ -16,6 +16,13 @@ Class {
 }
 
 { #category : 'private' }
+DsRecordReader class >> integerReaders [
+	"See DsRecordWriter class>>#integerWriters."
+
+	^ #( read8Bits:at: read16Bits:at: nil read32Bits:at: nil nil nil read64Bits:at: )
+]
+
+{ #category : 'private' }
 DsRecordReader class >> readers [
 	"At the place of a kind of column plus one, what reads it."
 
@@ -84,9 +91,8 @@ DsRecordReader >> nextIntegers [
 	| result width |
 	result := Array new: self nextSize.
 	width := self nextByte.
-	1 to: result size do: [ :index |
-			result at: index put: (bytes integerAt: position size: width signed: true).
-			position := position + width ].
+	self perform: (self class integerReaders at: width) with: result with: position - 1.
+	position := position + (result size * width).
 	^ result
 ]
 
@@ -188,6 +194,42 @@ DsRecordReader >> nextStrings [
 DsRecordReader >> nextSymbols [
 
 	^ self nextStrings collect: [ :each | each asSymbol ]
+]
+
+{ #category : 'integers' }
+DsRecordReader >> read16Bits: anArray at: start [
+
+	| offset |
+	offset := start.
+	1 to: anArray size do: [ :index |
+			anArray at: index put: (bytes int16AtOffset: offset).
+			offset := offset + 2 ]
+]
+
+{ #category : 'integers' }
+DsRecordReader >> read32Bits: anArray at: start [
+
+	| offset |
+	offset := start.
+	1 to: anArray size do: [ :index |
+			anArray at: index put: (bytes int32AtOffset: offset).
+			offset := offset + 4 ]
+]
+
+{ #category : 'integers' }
+DsRecordReader >> read64Bits: anArray at: start [
+
+	| offset |
+	offset := start.
+	1 to: anArray size do: [ :index |
+			anArray at: index put: (bytes int64AtOffset: offset).
+			offset := offset + 8 ]
+]
+
+{ #category : 'integers' }
+DsRecordReader >> read8Bits: anArray at: start [
+
+	1 to: anArray size do: [ :index | anArray at: index put: (bytes int8AtOffset: start + index - 1) ]
 ]
 
 { #category : 'initialization' }

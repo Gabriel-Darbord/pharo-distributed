@@ -10,7 +10,7 @@ Class {
 	#superclass : 'Object',
 	#instVars : [
 		'combiner',
-		'states'
+		'table'
 	],
 	#category : 'Distributed-Exchange',
 	#package : 'Distributed',
@@ -27,12 +27,11 @@ DsStates class >> combiner: aCombiner [
 
 { #category : 'adding' }
 DsStates >> add: aPair [
+	"The pair is the user's, who may give it again: the state gets a pair of its own."
 
-	| known |
-	known := states associationAt: aPair key ifAbsent: [ nil ].
-	known
-		ifNil: [ states add: aPair key -> (combiner stateFor: aPair value) ]
-		ifNotNil: [ known value: (combiner add: aPair value to: known value) ]
+	(table pairAt: aPair key)
+		ifNil: [ table addMissing: aPair key -> (combiner stateFor: aPair value) ]
+		ifNotNil: [ :known | known value: (combiner add: aPair value to: known value) ]
 ]
 
 { #category : 'adding' }
@@ -43,9 +42,11 @@ DsStates >> addAll: pairs [
 
 { #category : 'enumerating' }
 DsStates >> do: aBlock [
-	"Give key -> value for each key."
+	"Give key -> value for each key. The states are used up."
 
-	states associationsDo: [ :each | aBlock value: each key -> (combiner finish: each value) ]
+	table do: [ :each |
+			each value: (combiner finish: each value).
+			aBlock value: each ]
 ]
 
 { #category : 'adding' }
@@ -54,28 +55,28 @@ DsStates >> mergeAll: pairs [
 
 	pairs do: [ :each |
 			| known |
-			known := states associationAt: each key ifAbsent: [ nil ].
-			known ifNil: [ states add: each ] ifNotNil: [ known value: (combiner merge: known value with: each value) ] ]
+			known := table pairAt: each key.
+			known ifNil: [ table addMissing: each ] ifNotNil: [ known value: (combiner merge: known value with: each value) ] ]
 ]
 
 { #category : 'initialization' }
 DsStates >> setCombiner: aCombiner [
 
 	combiner := aCombiner.
-	states := Dictionary new
+	table := DsKeyTable new
 ]
 
 { #category : 'accessing' }
 DsStates >> size [
 	"How many keys there are."
 
-	^ states size
+	^ table size
 ]
 
 { #category : 'operations' }
 DsStates >> writeTo: aHashWriter [
 	"Write the states, or the values that they hold, and forget them."
 
-	states associationsDo: [ :each | combiner write: each value of: each key to: aHashWriter ].
-	states := Dictionary new
+	table do: [ :each | combiner write: each to: aHashWriter ].
+	table := DsKeyTable new
 ]
