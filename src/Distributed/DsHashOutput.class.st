@@ -44,6 +44,12 @@ DsHashOutput >> label [
 			  partitionCount }
 ]
 
+{ #category : 'operations' }
+DsHashOutput >> newWriterIn: aRun [
+
+	^ DsHashWriter in: aRun partitions: partitionCount
+]
+
 { #category : 'accessing' }
 DsHashOutput >> partitionCount [
 

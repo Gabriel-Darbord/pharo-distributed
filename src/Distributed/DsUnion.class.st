@@ -21,10 +21,16 @@ DsUnion class >> of: nodes [
 		  yourself
 ]
 
-{ #category : 'accessing' }
-DsUnion >> branches [
+{ #category : 'plan' }
+DsUnion >> branchesIgnoringKept: aBoolean [
 
-	^ inputs flatCollect: [ :each | each branches ]
+	^ inputs flatCollect: [ :each | each branchesIgnoringKept: aBoolean ]
+]
+
+{ #category : 'partitions' }
+DsUnion >> hasFixedOrder [
+
+	^ inputs allSatisfy: [ :each | each hasFixedOrder ]
 ]
 
 { #category : 'accessing' }

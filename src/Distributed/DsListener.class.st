@@ -28,12 +28,23 @@ Class {
 }
 
 { #category : 'instance creation' }
-DsListener class >> address: aByteArray port: anInteger secret: aSecret do: aBlock [
+DsListener class >> address: aByteArray port: anInteger handshake: aHandshake do: aBlock [
 
 	^ self new
-		  setHandshake: (DsHandshake secret: aSecret) action: aBlock;
+		  setHandshake: aHandshake action: aBlock;
 		  listenOn: aByteArray port: anInteger;
 		  yourself
+]
+
+{ #category : 'instance creation' }
+DsListener class >> address: aByteArray port: anInteger secret: aSecret do: aBlock [
+	"Nothing is encrypted: for this machine only."
+
+	^ self
+		  address: aByteArray
+		  port: anInteger
+		  handshake: (DsHandshake secret: aSecret)
+		  do: aBlock
 ]
 
 { #category : 'private' }
@@ -43,6 +54,14 @@ DsListener >> acceptAll [
 			| accepted |
 			accepted := socket waitForAcceptFor: 10 ifClosed: [ nil ] ifTimedOut: [ nil ].
 			accepted ifNotNil: [ [ self welcome: accepted ] forkAt: Processor userInterruptPriority named: 'Handshake of a pool' ] ]
+]
+
+{ #category : 'private' }
+DsListener >> addressOf: aSocket [
+
+	^ [ NetNameResolver stringFromAddress: aSocket remoteAddress ]
+		  on: Error
+		  do: [ :error | 'an address that is not known any more' ]
 ]
 
 { #category : 'operations' }
@@ -72,18 +91,14 @@ DsListener >> refusals [
 ]
 
 { #category : 'private' }
-DsListener >> refuse: aSocket because: anError [
+DsListener >> refuse: anAddress because: anError [
 
-	| address |
-	address := [ NetNameResolver stringFromAddress: aSocket remoteAddress ]
-		           on: Error
-		           do: [ :error | 'an address that is not known any more' ].
 	refusals size > 100 ifTrue: [ refusals removeFirst ].
 	refusals add: (String streamContents: [ :stream |
 				 stream
 					 print: DateAndTime now;
 					 space;
-					 nextPutAll: address;
+					 nextPutAll: anAddress;
 					 nextPutAll: ': ';
 					 nextPutAll: anError messageText asString ])
 ]
@@ -106,7 +121,8 @@ DsListener >> stop [
 { #category : 'private' }
 DsListener >> welcome: aSocket [
 
-	| connection |
+	| connection address |
+	address := self addressOf: aSocket.
 	[
 		| roleAndName |
 		connection := DsConnection on: aSocket.
@@ -114,6 +130,6 @@ DsListener >> welcome: aSocket [
 		action value: connection value: roleAndName key value: roleAndName value ]
 		on: Error
 		do: [ :error |
-				self refuse: aSocket because: error.
+				self refuse: address because: error.
 				aSocket closeAndDestroy: 0 ]
 ]

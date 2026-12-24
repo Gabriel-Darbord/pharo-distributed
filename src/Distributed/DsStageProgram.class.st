@@ -5,8 +5,7 @@ Class {
 	#name : 'DsStageProgram',
 	#superclass : 'Object',
 	#instVars : [
-		'readers',
-		'steps',
+		'pipelines',
 		'output'
 	],
 	#category : 'Distributed-Jobs',
@@ -18,46 +17,25 @@ Class {
 DsStageProgram class >> branches: branches output: anOutput [
 
 	^ self new
-		  setReaders: (branches collect: [ :each | each leaf reader ] as: Array)
-		  steps: (branches collect: [ :each | each steps ] as: Array)
-		  output: anOutput;
+		  setPipelines: (branches collect: [ :each | DsPipeline for: each ] as: Array) output: anOutput;
 		  yourself
 ]
 
-{ #category : 'private' }
-DsStageProgram >> read: aPiece branch: anInteger in: aRun into: aBlock [
-	"Give the elements to the first step of the branch, up to the end or until no more are wanted."
-
-	| next count |
-	next := (steps at: anInteger) reverse inject: aBlock into: [ :following :step | step into: following in: aRun ].
-	count := 0.
-	aRun untilStopped: [
-			(readers at: anInteger) read: aPiece in: aRun into: [ :each |
-					count := count + 1.
-					next value: each ].
-			aRun finishSteps ].
-	aRun counters rowsRead: count
-]
-
-{ #category : 'operations' }
-DsStageProgram >> run: aPiece branch: anInteger in: aRun [
+{ #category : 'running' }
+DsStageProgram >> run: aTaskPiece in: aRun [
 	"Answer a DsStageResult."
 
+	aRun needsAll: output needsAll.
 	^ aRun execute: [
 			  | target |
 			  target := output openIn: aRun.
-			  self
-				  read: aPiece
-				  branch: anInteger
-				  in: aRun
-				  into: target adder.
+			  aRun untilStopped: [ (pipelines at: aTaskPiece branch) read: aTaskPiece in: aRun into: target adder ].
 			  DsStageResult value: target finish counters: aRun counters ]
 ]
 
 { #category : 'initialization' }
-DsStageProgram >> setReaders: anArray steps: anotherArray output: anOutput [
+DsStageProgram >> setPipelines: anArray output: anOutput [
 
-	readers := anArray.
-	steps := anotherArray.
+	pipelines := anArray.
 	output := anOutput
 ]

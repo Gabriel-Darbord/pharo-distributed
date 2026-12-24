@@ -8,9 +8,10 @@ I refuse a block that
 - returns from its method with ^: the method is not running there;
 - assigns a variable defined outside of it: only the copy of the worker would change.
 
-A block may read the variables defined outside of it. The worker gets their values as they are when the block leaves.
+A block may read the variables defined outside of it. I answer a copy of the block, made by a DsBlockSnapshot, that has their values of now. What the method assigns later does not change it. So a collection takes the values when it is made, and a task when it is sent.
 
-I answer the block without what ties it to its method.
+The copy has nothing that ties it to its method.
+
 "
 Class {
 	#name : 'DsBlockCheck',
@@ -19,10 +20,27 @@ Class {
 		'block',
 		'declared'
 	],
+	#classVars : [
+		'Lock'
+	],
 	#category : 'Distributed-Sending',
 	#package : 'Distributed',
 	#tag : 'Sending'
 }
+
+{ #category : 'private' }
+DsBlockCheck class >> forgetSession [
+	"A process of the image that was saved or copied may have held the lock."
+
+	Lock := Mutex new
+]
+
+{ #category : 'class initialization' }
+DsBlockCheck class >> initialize [
+
+	SessionManager default registerUserClassNamed: self name.
+	self forgetSession
+]
 
 { #category : 'instance creation' }
 DsBlockCheck class >> on: aBlock [
@@ -32,11 +50,24 @@ DsBlockCheck class >> on: aBlock [
 		  yourself
 ]
 
+{ #category : 'accessing' }
+DsBlockCheck class >> sourceNodeOf: aBlock [
+	"One process at a time. The blocks of a method share its syntax tree, which finds its blocks with the help of a compiled form. The compiler makes that form at the first question, and fails when a second process asks meanwhile."
+
+	^ Lock critical: [ aBlock sourceNode ]
+]
+
+{ #category : 'system startup' }
+DsBlockCheck class >> startUp: isStarting [
+
+	isStarting ifTrue: [ self forgetSession ]
+]
+
 { #category : 'printing' }
 DsBlockCheck class >> textOf: aBlock [
 	"Answer the source of the block on one line, or its beginning."
 
-	^ (' ' join: (aBlock sourceNode formattedCode substrings: {
+	^ (' ' join: ((self sourceNodeOf: aBlock) formattedCode substrings: {
 				    Character cr.
 				    Character lf.
 				    Character tab.
@@ -44,15 +75,17 @@ DsBlockCheck class >> textOf: aBlock [
 ]
 
 { #category : 'checking' }
+DsBlockCheck >> check [
+	"Signal DsNotSendable when the block would do something else in another image."
+
+	self visit: (self class sourceNodeOf: block)
+]
+
+{ #category : 'checking' }
 DsBlockCheck >> checked [
 	"Answer a block that can be sent, or signal DsNotSendable."
 
-	self visit: block sourceNode.
-	^ block outerContext ifNil: [ block ] ifNotNil: [
-			  block copy
-				  outerContext: nil;
-				  receiver: nil;
-				  yourself ]
+	^ DsBlockSnapshot new copyOf: block
 ]
 
 { #category : 'private' }

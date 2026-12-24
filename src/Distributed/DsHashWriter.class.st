@@ -37,13 +37,13 @@ DsHashWriter class >> in: aRun partitions: anInteger level: aLevel [
 ]
 
 { #category : 'adding' }
-DsHashWriter >> add: aPair [
+DsHashWriter >> add: anObject [
 
 	| index buffer count |
-	index := self indexOf: aPair key.
+	index := self partitionOf: anObject.
 	buffer := buffers at: index.
 	count := (counts at: index) + 1.
-	buffer at: count put: aPair.
+	buffer at: count put: anObject.
 	counts at: index put: count.
 	count = buffer size ifTrue: [ self flush: index ].
 	rows := rows + 1.
@@ -96,6 +96,12 @@ DsHashWriter >> keepFile [
 DsHashWriter >> partitionCount [
 
 	^ partitionCount
+]
+
+{ #category : 'private' }
+DsHashWriter >> partitionOf: aPair [
+
+	^ self indexOf: aPair key
 ]
 
 { #category : 'accessing' }

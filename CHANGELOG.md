@@ -11,7 +11,20 @@
   files.
 - Exchanges between partitions that may be larger than the memory.
 - Lost workers are replaced, and what they did is done again.
-- Workers on other machines, with a shared secret.
+- Workers on other machines, with a shared secret. All that goes between the
+  machines is encrypted with TLS 1.3, and both sides prove that they know the
+  secret. `listenUnprotectedOn:port:secret:` and `--unprotected` do without.
+- Kept results: `keep` and `keepInMemory` let the workers keep the partitions of a
+  collection for later jobs, up to a limit of memory. Tasks go where their data are.
+  `saved` writes a result to files, so that a program with many rounds does not carry
+  its whole history.
+- Partitions that you choose: `inPartitions:`, `partitionedByKey`,
+  `partitionedByKey:into:`, `partitionedBy:into:`. A join or a `reduceByKey:` of
+  collections that are already cut by key moves nothing.
 - Files in HDFS, and jobs for Hadoop Streaming.
 - The progress, the times and the sizes of each job, as text and in the
   inspector.
+- What is kept, where, how large and how often used: `pool keptReport`. The report
+  of a job names a stage where one task has much more data than the others.
+- A faster exchange by key: records are combined, written and read in about a third
+  of the time.

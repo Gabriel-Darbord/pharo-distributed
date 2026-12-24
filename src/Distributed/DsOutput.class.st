@@ -16,6 +16,13 @@ DsOutput >> label [
 	^ self subclassResponsibility
 ]
 
+{ #category : 'testing' }
+DsOutput >> needsAll [
+	"Whether a task gives me all its elements. If not, I stop it when I have enough."
+
+	^ true
+]
+
 { #category : 'operations' }
 DsOutput >> openIn: aRun [
 	"Answer a target for one task."

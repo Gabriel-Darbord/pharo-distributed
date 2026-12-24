@@ -75,7 +75,8 @@ DsSparkChains >> answerOf: aChain [
 				         perform: (each first , ':with:argument:') asSymbol
 				         with: pairs
 				         with: others
-				         with: each second ].
+				         with: each second.
+			pairs := self between: pairs of: aChain ].
 	action := (aChain at: 'action') first.
 	argument := (aChain at: 'action') second.
 	action = 'count' ifTrue: [ ^ pairs size ].
@@ -99,6 +100,13 @@ DsSparkChains >> answerOf: aChain [
 			  {
 				  each key.
 				  each value } ]
+]
+
+{ #category : 'running' }
+DsSparkChains >> between: pairs of: aChain [
+	"Answer what the next operation of the chain gets."
+
+	^ pairs
 ]
 
 { #category : 'running' }

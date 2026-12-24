@@ -48,7 +48,15 @@ DsCombiner >> stateFor: aValue [
 ]
 
 { #category : 'combining' }
-DsCombiner >> write: aState of: aKey to: aWriter [
+DsCombiner >> statePairFor: aPair [
+	"Answer key -> the state of one value."
 
-	aWriter add: aKey -> aState
+	^ aPair key -> (self stateFor: aPair value)
+]
+
+{ #category : 'combining' }
+DsCombiner >> write: aPair to: aWriter [
+	"The pair is key -> state."
+
+	aWriter add: aPair
 ]

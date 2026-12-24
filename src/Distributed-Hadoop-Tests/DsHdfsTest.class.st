@@ -124,7 +124,7 @@ DsHdfsTest >> testTextAndNamesThatAreNotAscii [
 	file := directory / word.
 	file writeStreamDo: [ :stream | stream nextPutAll: word ].
 	self assert: file contents equals: word.
-	self assert: (directory children collect: [ :each | each basename ]) asArray equals: { word }
+	self assert: (directory children collect: [ :each | each basename ] as: Array) equals: { word }
 ]
 
 { #category : 'tests' }

@@ -1,10 +1,10 @@
-# A machine with Pharo and this library. Used by run.sh, which starts two of them.
+# A machine with Pharo and this library. Used by run.sh and wire.sh, which start some of them.
 FROM debian:12.8-slim@sha256:d365f4920711a9074c4bcd178e8f457ee59250426441ab2a5f8106ed8fe948eb
 
 ARG PHARO=140
 
 RUN apt-get update \
- && apt-get install --yes --no-install-recommends ca-certificates curl procps unzip \
+ && apt-get install --yes --no-install-recommends ca-certificates curl openssl procps python3 tcpdump unzip \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /pharo

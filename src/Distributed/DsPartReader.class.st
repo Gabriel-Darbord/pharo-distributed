@@ -69,7 +69,9 @@ DsPartReader >> setPart: aPart run: aRun [
 
 { #category : 'private' }
 DsPartReader >> signalMissing [
+	"It may be a file where my own worker keeps a partition."
 
+	run keptStore ifNotNil: [ :store | store forgetFile: part path ].
 	DsMissingData new
 		storage: part storage path: part path;
 		signal

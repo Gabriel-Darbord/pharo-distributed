@@ -8,6 +8,8 @@ I send and receive frames over sockets. A frame has a kind, a number, and bytes 
 Several processes may send; one reads. When the other side is gone, both signal ConnectionClosed.
 
 Over one socket, the two sides must take turns. To send and receive at the same time I need two, one for each direction (#sendingOn:): the virtual machine keeps one interest for each socket, so a process that waits for data makes it forget that another one waits to send, and that one waits for ever once the buffers of the system are full.
+
+After #encryptWith:listens: my frames go through TLS (see DsSecureSocket). A DsTlsHandshake does that before the first frame.
 "
 Class {
 	#name : 'DsConnection',
@@ -23,9 +25,17 @@ Class {
 	#tag : 'Network'
 }
 
+{ #category : 'accessing' }
+DsConnection class >> networkErrors [
+	"What a socket signals when the other side is gone, or when I was closed meanwhile. A DsTlsFailure is not among them: it says more."
+
+	^ NetworkError - DsTlsFailure , PrimitiveFailed , SocketError
+]
+
 { #category : 'instance creation' }
 DsConnection class >> on: aSocket [
 
+	aSocket setOption: 'TCP_NODELAY' value: 1.
 	^ self new
 		  setInput: aSocket output: aSocket;
 		  yourself
@@ -61,6 +71,19 @@ DsConnection >> closeAfter: seconds unless: aBlock [
 	[
 		seconds seconds wait.
 		aBlock value ifFalse: [ self close ] ] forkAt: Processor lowIOPriority named: 'Time limit of a connection'
+]
+
+{ #category : 'converting' }
+DsConnection >> encryptWith: aDsTlsContext listens: aBoolean [
+	"From now on all that goes through me is encrypted. The other side does the same, and one of the two listens. Signal DsTlsFailure when it has another secret, or none."
+
+	| secure |
+	secure := DsSecureSocket on: input session: (aDsTlsContext newSessionThatListens: aBoolean).
+	input := secure.
+	output := secure.
+	[ secure shakeHands ]
+		on: self class networkErrors
+		do: [ :error | self signalClosed ]
 ]
 
 { #category : 'private' }
@@ -110,7 +133,7 @@ DsConnection >> next: size [
 			count := [
 				         patience ifNotNil: [ input waitForDataFor: patience ].
 				         input receiveDataInto: result startingAt: received + 1 ]
-				         on: NetworkError , PrimitiveFailed
+				         on: self class networkErrors
 				         do: [ :error | self signalClosed ].
 			count = 0 ifTrue: [ self signalClosed ].
 			received := received + count ].
@@ -197,7 +220,6 @@ DsConnection >> setInput: aSocket output: anotherSocket [
 
 	input := aSocket.
 	output := anotherSocket.
-	output setOption: 'TCP_NODELAY' value: 1.
 	writing := Mutex new
 ]
 
@@ -244,6 +266,6 @@ DsConnection >> writeSome: aByteArray from: start [
 				  for: 5 ]
 			  on: ConnectionTimedOut
 			  do: [ :error | 0 ] ]
-		  on: NetworkError , PrimitiveFailed
+		  on: self class networkErrors
 		  do: [ :error | self signalClosed ]
 ]

@@ -44,7 +44,7 @@ DsGrouper >> stateFor: aValue [
 ]
 
 { #category : 'combining' }
-DsGrouper >> write: aState of: aKey to: aWriter [
+DsGrouper >> write: aPair to: aWriter [
 
-	aState do: [ :each | aWriter add: aKey -> each ]
+	aPair value do: [ :each | aWriter add: aPair key -> each ]
 ]

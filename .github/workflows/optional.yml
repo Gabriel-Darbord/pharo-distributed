@@ -48,12 +48,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [ machines, hadoop ]
+        check: [ machines/run.sh, machines/wire.sh, hadoop/run.sh ]
         pharo: [ 130, 140 ]
     name: ${{ matrix.check }} with Pharo ${{ matrix.pharo }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: checks/${{ matrix.check }}/run.sh
+      - run: checks/${{ matrix.check }}
         env:
           PHARO: ${{ matrix.pharo }}
         timeout-minutes: 30

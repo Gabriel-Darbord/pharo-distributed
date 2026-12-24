@@ -1,12 +1,13 @@
 "
-I am a part of a plan that one task can run from its piece to the end: the source or the exchange that is read, and the steps that follow.
+I am a part of a plan that one task can run from its piece to the end: the source or the exchange that is read, and the steps that follow. My keep points say after which steps the elements are kept, so that a task can begin there.
 "
 Class {
 	#name : 'DsBranch',
 	#superclass : 'Object',
 	#instVars : [
 		'leaf',
-		'steps'
+		'steps',
+		'keepPoints'
 	],
 	#category : 'Distributed-Plan',
 	#package : 'Distributed',
@@ -17,7 +18,38 @@ Class {
 DsBranch class >> leaf: aNode [
 
 	^ self new
-		  setLeaf: aNode steps: #(  );
+		  setLeaf: aNode steps: #(  ) keepPoints: #(  );
+		  yourself
+]
+
+{ #category : 'accessing' }
+DsBranch >> exchanges [
+	"What must run before me."
+
+	^ leaf exchanges
+]
+
+{ #category : 'initialization' }
+DsBranch >> initialize [
+
+	super initialize.
+	steps := #(  ).
+	keepPoints := #(  )
+]
+
+{ #category : 'accessing' }
+DsBranch >> keepPoints [
+	"In the order of the steps."
+
+	^ keepPoints
+]
+
+{ #category : 'instance creation' }
+DsBranch >> keeping: aKeepPoint [
+	"Answer a branch whose elements are kept there."
+
+	^ self class new
+		  setLeaf: leaf steps: steps keepPoints: (keepPoints copyWith: aKeepPoint);
 		  yourself
 ]
 
@@ -27,11 +59,25 @@ DsBranch >> leaf [
 	^ leaf
 ]
 
+{ #category : 'accessing' }
+DsBranch >> partitionCount [
+	"How many pieces I have, at most."
+
+	^ leaf partitionCount
+]
+
+{ #category : 'accessing' }
+DsBranch >> positionsAndPiecesIn: aJob [
+
+	^ leaf positionsAndPiecesIn: aJob
+]
+
 { #category : 'initialization' }
-DsBranch >> setLeaf: aNode steps: anArray [
+DsBranch >> setLeaf: aNode steps: anArray keepPoints: anotherArray [
 
 	leaf := aNode.
-	steps := anArray
+	steps := anArray.
+	keepPoints := anotherArray
 ]
 
 { #category : 'accessing' }
@@ -40,11 +86,11 @@ DsBranch >> steps [
 	^ steps
 ]
 
-{ #category : 'operations' }
+{ #category : 'instance creation' }
 DsBranch >> with: aStep [
 	"Answer a branch that goes one step further."
 
 	^ self class new
-		  setLeaf: leaf steps: (steps copyWith: aStep);
+		  setLeaf: leaf steps: (steps copyWith: aStep) keepPoints: keepPoints;
 		  yourself
 ]

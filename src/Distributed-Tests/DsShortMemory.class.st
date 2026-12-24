@@ -29,6 +29,13 @@ DsShortMemory >> isShort [
 ]
 
 { #category : 'accessing' }
+DsShortMemory >> kept: bytes [
+	"It is short whatever is kept."
+
+	
+]
+
+{ #category : 'accessing' }
 DsShortMemory >> period: anInteger [
 
 	period := anInteger

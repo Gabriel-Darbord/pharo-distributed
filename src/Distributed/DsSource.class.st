@@ -23,16 +23,16 @@ DsSource class >> label: aString pieces: aCollection [
 		  yourself
 ]
 
-{ #category : 'accessing' }
-DsSource >> branches [
+{ #category : 'plan' }
+DsSource >> branchesIgnoringKept: aBoolean [
 
 	^ { (DsBranch leaf: self) }
 ]
 
-{ #category : 'testing' }
-DsSource >> isExchange [
+{ #category : 'partitions' }
+DsSource >> hasFixedOrder [
 
-	^ false
+	^ true
 ]
 
 { #category : 'accessing' }
@@ -41,7 +41,7 @@ DsSource >> partitionCount [
 	^ pieces size
 ]
 
-{ #category : 'accessing' }
+{ #category : 'plan' }
 DsSource >> piecesIn: aJob [
 
 	^ pieces

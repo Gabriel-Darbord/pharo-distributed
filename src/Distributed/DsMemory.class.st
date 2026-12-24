@@ -10,7 +10,9 @@ Class {
 	#superclass : 'Object',
 	#instVars : [
 		'threshold',
-		'nextCheck'
+		'nextCheck',
+		'base',
+		'limit'
 	],
 	#category : 'Distributed-Jobs',
 	#package : 'Distributed',
@@ -27,14 +29,13 @@ DsMemory >> defaultRoom [
 { #category : 'initialization' }
 DsMemory >> initialize [
 
-	| base limit |
 	super initialize.
 	nextCheck := 0.
 	Smalltalk garbageCollect.
 	base := self used.
 	limit := Smalltalk vm parameterAt: 67.
 	limit = 0 ifTrue: [ limit := base + self defaultRoom ].
-	threshold := base + limit // 2 max: base + (1024 * 1024)
+	self kept: 0
 ]
 
 { #category : 'testing' }
@@ -46,6 +47,20 @@ DsMemory >> isShort [
 	Smalltalk garbageCollect.
 	nextCheck := self used + (threshold // 8).
 	^ self used > (threshold * 3 // 4)
+]
+
+{ #category : 'accessing' }
+DsMemory >> kept: bytes [
+	"The worker keeps that much for later tasks. The one that runs may fill half of the rest."
+
+	threshold := base + bytes + limit // 2 max: base + bytes + (1024 * 1024)
+]
+
+{ #category : 'accessing' }
+DsMemory >> roomForKept [
+	"How much of what the image left the worker may keep for later tasks, when the user says nothing."
+
+	^ limit - base // 3 max: 0
 ]
 
 { #category : 'accessing' }

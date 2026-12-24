@@ -28,6 +28,8 @@ DsWorkerCommand class >> commandSpecification [
 		  description: 'the directory for what the tasks write; that of the system for temporary files when absent';
 		  addFlagWithPositional: #'data-port'
 		  description: 'the port where the other workers read what this one wrote; a free one when absent';
+		  addFlag: #unprotected
+		  description: 'encrypt nothing, for a pool that was told so: who is on the network can read all, and run code here';
 		  addFlagWithPositional: #configuration description: 'for the pool itself: a file with all of this, which is removed';
 		  yourself
 ]
@@ -66,4 +68,5 @@ DsWorkerCommand >> work [
 		secret: (self option: #'secret-file') asFileReference contents trimBoth
 		in: (self option: #storage ifAbsent: [ FileLocator temp fullName ]) asFileReference
 		dataPort: (self option: #'data-port' ifAbsent: [ '0' ]) asInteger
+		encrypts: (self hasFlag: #unprotected) not
 ]

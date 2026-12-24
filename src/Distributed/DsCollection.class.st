@@ -9,7 +9,7 @@ I am a collection in partitions, which the workers of a pool compute. I hold no 
 	(counts sorted: [ :a :b | a value >= b value ]) first: 10.
 	pool stop
 
-The messages that answer another one of me do nothing yet: #collect:, #select:, #flatCollect:, #reduceByKey:, #groupByKey, #join:, #sorted:, #distinct, #, and others. Those that answer something else compute: #asArray, #size, #reduce:, #inject:into:combine:, #first:, #writeLinesTo:. Each of them computes from the beginning, since I keep nothing.
+The messages that answer another one of me do nothing yet: #collect:, #select:, #flatCollect:, #reduceByKey:, #groupByKey, #join:, #sorted:, #distinct, #, and others. Those that answer something else compute: #asArray, #size, #reduce:, #inject:into:combine:, #first:, #writeLinesTo:. Each of them computes from the beginning, or from what a collection before me keeps. #keep asks for that.
 
 Pairs are associations, a key and a value. #plan shows what would be done.
 
@@ -79,6 +79,12 @@ DsCollection >> asSet [
 	^ self asArray asSet
 ]
 
+{ #category : 'private' }
+DsCollection >> checkPartitionCount: anInteger [
+
+	anInteger > 0 ifFalse: [ DsError signal: 'A collection has at least one partition' ]
+]
+
 { #category : 'by key' }
 DsCollection >> cogroup: aCollection [
 	"Both hold pairs. Answer key -> { the values here. the values there } for each key of one or the other."
@@ -110,17 +116,26 @@ DsCollection >> collectPartitions: aBlock [
 
 { #category : 'by key' }
 DsCollection >> collectValues: aBlock [
-	"My elements are pairs. The keys stay."
+	"My elements are pairs. The keys stay, and each pair stays in the partition of its key."
 
-	| function |
-	function := aBlock distributedFunction.
-	^ self collect: [ :each | each key -> (function value: each value) ]
+	^ self with: (DsCollectValuesStep selector: #collectValues: block: aBlock)
 ]
 
 { #category : 'computing' }
 DsCollection >> count: aBlock [
 
 	^ (self select: aBlock) size
+]
+
+{ #category : 'private' }
+DsCollection >> cutFor: nodes [
+	"Answer the cut that a join of the nodes takes from one of them, or nil when both had better move: when none is cut, or in so few partitions that they may be too large."
+
+	| cuts best |
+	cuts := nodes collect: [ :each | each cut ] thenSelect: [ :each | each isNotNil ].
+	cuts ifEmpty: [ ^ nil ].
+	best := cuts detectMax: [ :each | each partitionCount ].
+	^ best partitionCount * 2 >= (self partitionsAfter: nodes) ifTrue: [ best ]
 ]
 
 { #category : 'enumerating' }
@@ -131,17 +146,28 @@ DsCollection >> distinct [
 		  each key ]
 ]
 
+{ #category : 'keeping' }
+DsCollection >> drop [
+	"Keep nothing of me from now on. I can still be computed."
+
+	self kept drop
+]
+
 { #category : 'private' }
 DsCollection >> exchange: aString combiner: aCombiner [
+	"Nothing moves when the pairs of a key are together already."
 
 	| count |
+	node cut ifNotNil: [ ^ self with: (DsGroupStep label: aString combiner: aCombiner) ].
 	count := self partitionsAfter: { node }.
-	^ self class pool: pool node: (DsExchange
-			   label: aString
-			   inputs: { node }
-			   output: (DsHashOutput partitions: count combiner: aCombiner)
-			   reader: (DsGroupReader combiner: aCombiner)
-			   partitions: count)
+	^ self class pool: pool node: ((DsExchange
+			    label: aString
+			    inputs: { node }
+			    output: (DsHashOutput partitions: count combiner: aCombiner)
+			    reader: (DsGroupReader combiner: aCombiner)
+			    partitions: count)
+			   cut: (DsCut partitions: count);
+			   yourself)
 ]
 
 { #category : 'computing' }
@@ -204,6 +230,23 @@ DsCollection >> groupByKey [
 	^ self exchange: 'groupByKey' combiner: DsGrouper new
 ]
 
+{ #category : 'partitions' }
+DsCollection >> inPartitions: anInteger [
+	"Answer my elements in more or fewer partitions. For fewer of them, neighbours are put together and nothing moves. For more of them, the elements are spread evenly, which moves them: one after the other when they come from a source in the same order each time, and otherwise by their #distributedHash, which puts equal elements together."
+
+	| count |
+	self checkPartitionCount: anInteger.
+	count := node partitionCount.
+	anInteger = count ifTrue: [ ^ self ].
+	anInteger < count ifTrue: [ ^ self class pool: pool node: (DsGatherNode input: node partitions: anInteger) ].
+	^ self class pool: pool node: (DsExchange
+			   label: 'spread'
+			   inputs: { node }
+			   output: (DsSpreadOutput partitions: anInteger hasFixedOrder: node hasFixedOrder)
+			   reader: DsPartsReader new
+			   partitions: anInteger)
+]
+
 { #category : 'computing' }
 DsCollection >> inject: anObject into: aBlock combine: anotherBlock [
 	"Each partition begins with a copy of the object and gives it to the block with each element, as #inject:into: does. The second block makes one value of two that the first one made. The object must be neutral for it."
@@ -239,6 +282,13 @@ DsCollection >> isEmpty [
 	^ (self first: 1) isEmpty
 ]
 
+{ #category : 'keeping' }
+DsCollection >> isKept [
+	"Whether my partitions stay when they were computed."
+
+	^ node kept isNotNil and: [ node kept isDropped not ]
+]
+
 { #category : 'private' }
 DsCollection >> jobFor: anOutput [
 
@@ -259,13 +309,52 @@ DsCollection >> join: aCollection as: aString reader: aReader [
 	nodes := {
 		         node.
 		         (self nodeOf: aCollection) }.
+	(self cutFor: nodes) ifNotNil: [ :cut |
+			^ self class pool: pool node: (DsJoinNode
+					   label: aString
+					   left: (nodes first cutBy: cut)
+					   right: (nodes second cutBy: cut)
+					   reader: aReader) ].
 	count := self partitionsAfter: nodes.
-	^ self class pool: pool node: (DsExchange
-			   label: aString
-			   inputs: nodes
-			   output: (DsHashOutput partitions: count combiner: nil)
-			   reader: aReader
-			   partitions: count)
+	^ self class pool: pool node: ((DsExchange
+			    label: aString
+			    inputs: nodes
+			    output: (DsHashOutput partitions: count combiner: nil)
+			    reader: aReader
+			    partitions: count)
+			   cut: (DsCut partitions: count);
+			   yourself)
+]
+
+{ #category : 'keeping' }
+DsCollection >> keep [
+	"Answer a collection with my elements, whose partitions stay in the memory of the workers that compute them. The first job that needs a partition computes it, the later ones read it. What has no room in the memory goes to a file of the worker. See DsPool>>#keptMemory:.
+	That ends with #drop, when nobody holds the collection any more, or with the pool."
+
+	^ self keepOnDisk: true
+]
+
+{ #category : 'keeping' }
+DsCollection >> keepInMemory [
+	"As #keep, but what has no room in the memory is computed again each time."
+
+	^ self keepOnDisk: false
+]
+
+{ #category : 'private' }
+DsCollection >> keepOnDisk: aBoolean [
+
+	| kept |
+	kept := DsKept pool: pool label: node label goesToDisk: aBoolean.
+	pool addKept: kept.
+	^ self class pool: pool node: (DsKeptNode input: node kept: kept)
+]
+
+{ #category : 'keeping' }
+DsCollection >> kept [
+	"What is known of my partitions that are kept: a DsKept."
+
+	^ node kept ifNil: [ DsError signal: 'This collection was not asked to keep its partitions. What #keep answers was' ]
 ]
 
 { #category : 'by key' }
@@ -318,6 +407,45 @@ DsCollection >> partitionValues [
 	"Answer an array for each partition, in their order."
 
 	^ (self jobFor: DsGather new) run
+]
+
+{ #category : 'partitions' }
+DsCollection >> partitionedBy: aBlock into: anInteger [
+	"The block gets an element and answers an integer. Those with the same number, modulo the count of partitions, come together."
+
+	self checkPartitionCount: anInteger.
+	^ self class pool: pool node: (DsExchange
+			   label: 'by ' , aBlock distributedLabel
+			   inputs: { node }
+			   output: (DsBlockOutput partitions: anInteger function: aBlock distributedFunction usesKey: false)
+			   reader: DsPartsReader new
+			   partitions: anInteger)
+]
+
+{ #category : 'partitions' }
+DsCollection >> partitionedByKey [
+	"My elements are pairs. Answer them with all the pairs of a key in one partition. What comes after by key then moves nothing: #reduceByKey:, #groupByKey, #injectByKey:into:combine:, and a join with a collection that is cut in the same way. That pays when the result is kept and used several times."
+
+	node cut ifNil: [ ^ self partitionedByKey: (self partitionsAfter: { node }) ].
+	^ node hasCurrentCut
+		  ifTrue: [ self ]
+		  ifFalse: [ self class pool: pool node: node withCurrentCut ]
+]
+
+{ #category : 'partitions' }
+DsCollection >> partitionedByKey: anInteger [
+	"In that many partitions. See #partitionedByKey."
+
+	self checkPartitionCount: anInteger.
+	^ self class pool: pool node: (node cutBy: (DsCut partitions: anInteger))
+]
+
+{ #category : 'partitions' }
+DsCollection >> partitionedByKey: aBlock into: anInteger [
+	"The block gets a key and answers an integer: pairs whose keys have the same number, modulo the count of partitions, come together. It must answer the same number for equal keys, always. Two collections are cut in the same way when the block and the count are the same: give the same block to both. See #partitionedByKey."
+
+	self checkPartitionCount: anInteger.
+	^ self class pool: pool node: (node cutBy: (DsBlockCut partitions: anInteger block: aBlock))
 ]
 
 { #category : 'private' }
@@ -385,6 +513,19 @@ DsCollection >> rightJoin: aCollection [
 	"As #join:, with the pairs of the other collection that have no match too: key -> { nil. the other value }."
 
 	^ self join: aCollection as: 'rightJoin:' reader: (DsJoinReader keepsLeft: false keepsRight: true)
+]
+
+{ #category : 'keeping' }
+DsCollection >> saved [
+	"Compute my elements now and write them to files of the pool. Answer a collection that reads them, and that does not know how they were made. So nothing is ever computed again, a lost worker loses nothing of it, and the collections before me can go.
+	A program that makes each collection from the one before sends me from time to time: otherwise the history of the last one grows with each round, and one lost worker can make all of it run again.
+	The files go with #drop, when nobody holds the collection any more, or with the pool."
+
+	| saved |
+	saved := DsSaved pool: pool label: node label.
+	pool addKept: saved. "Before its files: the pool removes those of collections that it does not know"
+	[ (self jobFor: DsSaveOutput new) saveIn: saved ] ifCurtailed: [ saved drop ].
+	^ self class pool: pool node: (DsSavedNode saved: saved cut: (node hasCurrentCut ifTrue: [ node cut ]))
 ]
 
 { #category : 'enumerating' }

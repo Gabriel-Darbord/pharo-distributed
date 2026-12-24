@@ -19,3 +19,9 @@ DsCollectStep >> into: aBlock in: aRun [
 	function := block.
 	^ [ :each | aBlock value: (function value: each) ]
 ]
+
+{ #category : 'testing' }
+DsCollectStep >> keepsPlaces [
+
+	^ true
+]

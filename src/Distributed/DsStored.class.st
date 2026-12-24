@@ -22,6 +22,20 @@ DsStored class >> storage: aStorage path: aPath partitions: anArray [
 		  yourself
 ]
 
+{ #category : 'moving' }
+DsStored >> bytes [
+	"The size of the file. All of it belongs to some partition."
+
+	^ partitions inject: 0 into: [ :sum :extents | extents inject: sum into: [ :all :each | all + each second ] ]
+]
+
+{ #category : 'moving' }
+DsStored >> in: aStorage path: aPath [
+	"Answer what I am after my file has gone there."
+
+	^ self class storage: aStorage path: aPath partitions: partitions
+]
+
 { #category : 'accessing' }
 DsStored >> partsAt: anInteger [
 	"Answer what I hold of a partition: an array with one DsPart, or none."

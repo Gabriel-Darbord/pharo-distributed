@@ -50,6 +50,13 @@ DsRecordWriter class >> deepest [
 ]
 
 { #category : 'private' }
+DsRecordWriter class >> integerWriters [
+	"At the place of a width in bytes, what writes integers of that width. The virtual machine compiles a store of a fixed width in place, which is several times as fast as one that gets the width."
+
+	^ #( put8Bits:at: put16Bits:at: nil put32Bits:at: nil nil nil put64Bits:at: )
+]
+
+{ #category : 'private' }
 DsRecordWriter class >> kinds [
 	"The writer of each class of element. Subclasses are not there: they may hold more."
 
@@ -103,6 +110,46 @@ DsRecordWriter >> kindOf: anArray [
 	^ hasNil
 		  ifTrue: [ #writeSome:depth: ]
 		  ifFalse: [ kind ]
+]
+
+{ #category : 'integers' }
+DsRecordWriter >> put16Bits: anArray at: start [
+
+	| offset |
+	offset := start.
+	anArray do: [ :each |
+			bytes int16AtOffset: offset put: each.
+			offset := offset + 2 ]
+]
+
+{ #category : 'integers' }
+DsRecordWriter >> put32Bits: anArray at: start [
+
+	| offset |
+	offset := start.
+	anArray do: [ :each |
+			bytes int32AtOffset: offset put: each.
+			offset := offset + 4 ]
+]
+
+{ #category : 'integers' }
+DsRecordWriter >> put64Bits: anArray at: start [
+
+	| offset |
+	offset := start.
+	anArray do: [ :each |
+			bytes int64AtOffset: offset put: each.
+			offset := offset + 8 ]
+]
+
+{ #category : 'integers' }
+DsRecordWriter >> put8Bits: anArray at: start [
+
+	| offset |
+	offset := start.
+	anArray do: [ :each |
+			bytes int8AtOffset: offset put: each.
+			offset := offset + 1 ]
 ]
 
 { #category : 'private' }
@@ -243,13 +290,7 @@ DsRecordWriter >> writeIntegers: anArray depth: depth [
 	self writeSize: anArray size.
 	self writeByte: width.
 	at := self reserve: anArray size * width.
-	anArray do: [ :each |
-			bytes
-				integerAt: at
-				put: each
-				size: width
-				signed: true.
-			at := at + width ]
+	self perform: (self class integerWriters at: width) with: anArray with: at - 1
 ]
 
 { #category : 'columns' }

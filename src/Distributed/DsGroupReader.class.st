@@ -46,12 +46,23 @@ DsGroupReader >> read: parts level: aLevel in: aRun into: aBlock [
 					states writeTo: writer ] ].
 	writer ifNil: [ ^ states do: aBlock ].
 	states writeTo: writer.
-	writer close.
 	states := nil.
-	1 to: writer partitionCount do: [ :index |
+	self
+		readAllOf: writer
+		level: aLevel + 1
+		in: aRun
+		into: aBlock
+]
+
+{ #category : 'operations' }
+DsGroupReader >> readAllOf: aWriter level: aLevel in: aRun into: aBlock [
+	"The writer has what did not fit in the memory, in partitions so small that each does."
+
+	aWriter close.
+	1 to: aWriter partitionCount do: [ :index |
 			self
-				read: (writer partsAt: index)
-				level: aLevel + 1
+				read: (aWriter partsAt: index)
+				level: aLevel
 				in: aRun
 				into: aBlock ]
 ]

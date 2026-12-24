@@ -1,7 +1,7 @@
 "
 I send pieces of the files in the storage of a worker to workers that have another storage. I work while the worker runs a task: who asks waits for me only.
 
-	server := DsDataServer storage: aDirectory address: #[ 0 0 0 0 ] port: 0 secret: aSecret.
+	server := DsDataServer storage: aDirectory address: #[ 0 0 0 0 ] port: 0 handshake: (DsTlsHandshake secret: aSecret).
 	server port.
 	server stop
 
@@ -12,7 +12,8 @@ Class {
 	#superclass : 'Object',
 	#instVars : [
 		'storage',
-		'listener'
+		'listener',
+		'keptStore'
 	],
 	#category : 'Distributed-Machines',
 	#package : 'Distributed',
@@ -27,11 +28,11 @@ DsDataServer class >> role [
 ]
 
 { #category : 'instance creation' }
-DsDataServer class >> storage: aDirectory address: aByteArray port: anInteger secret: aSecret [
+DsDataServer class >> storage: aDirectory address: aByteArray port: anInteger handshake: aHandshake [
 
 	^ self new
 		  setStorage: aDirectory;
-		  listenOn: aByteArray port: anInteger secret: aSecret;
+		  listenOn: aByteArray port: anInteger handshake: aHandshake;
 		  yourself
 ]
 
@@ -47,23 +48,35 @@ DsDataServer >> answer: aFrame on: aConnection [
 
 { #category : 'private' }
 DsDataServer >> bytesFor: aRequest [
-	"The request has a path, a position and a size. Answer nil when it asks for what I do not give."
+	"Answer nil when it asks for what I do not give. The first element says what the others are."
 
-	| file |
-	file := aRequest first asFileReference.
-	(file canonicalize isContainedBy: storage) ifFalse: [ ^ nil ].
-	^ file binaryReadStreamDo: [ :stream |
-			  stream position: aRequest second.
-			  stream next: aRequest third ]
+	aRequest first = #kept ifTrue: [ ^ keptStore ifNotNil: [ keptStore chunk: aRequest third of: aRequest second ] ].
+	^ self bytesOf: aRequest second asFileReference from: aRequest third size: aRequest fourth
+]
+
+{ #category : 'private' }
+DsDataServer >> bytesOf: aFile from: position size: size [
+
+	(aFile canonicalize isContainedBy: storage) ifFalse: [ ^ nil ].
+	^ aFile binaryReadStreamDo: [ :stream |
+			  stream position: position.
+			  stream next: size ]
+]
+
+{ #category : 'accessing' }
+DsDataServer >> keptStore: aStore [
+	"What the worker keeps in memory."
+
+	keptStore := aStore
 ]
 
 { #category : 'initialization' }
-DsDataServer >> listenOn: aByteArray port: anInteger secret: aSecret [
+DsDataServer >> listenOn: aByteArray port: anInteger handshake: aHandshake [
 
 	listener := DsListener
 		            address: aByteArray
 		            port: anInteger
-		            secret: aSecret
+		            handshake: aHandshake
 		            do: [ :connection :role :name | self serve: connection as: role ]
 ]
 

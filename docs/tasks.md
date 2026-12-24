@@ -26,6 +26,8 @@ pool := DsPool new
 
 - `memoryLimit:` is the memory of one worker in bytes, with the copy of your
   image that it holds.
+- `keptMemory:` is how much of it each worker may use for
+  [kept results](keeping.md).
 - `storageIn:` chooses the directory for the files of the workers. By default it
   is that of the system for temporary files. On some machines that one is small
   or in memory.
@@ -69,8 +71,9 @@ block
 - returns from its method with `^`;
 - assigns a variable that is defined outside of it.
 
-A block may read the variables around it. It gets the values that they have when
-it is sent. Put the value of an instance variable in a temporary variable first:
+A block may read the variables around it. A task gets the values that they have when
+it is sent. A [collection](collections.md) keeps the values that they have when the
+collection is made. Put the value of an instance variable in a temporary variable first:
 
 ```smalltalk
 limit := self limit.

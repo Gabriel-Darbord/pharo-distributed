@@ -17,7 +17,10 @@ Class {
 		'lastHeard',
 		'memory',
 		'fetcher',
-		'dataServer'
+		'dataServer',
+		'handshake',
+		'keptStore',
+		'reporting'
 	],
 	#category : 'Distributed-Pool',
 	#package : 'Distributed',
@@ -34,7 +37,7 @@ DsWorker class >> commandName [
 { #category : 'instance creation' }
 DsWorker class >> configuration: aDictionary [
 	"The keys: host, port and secret of the pool, name of this worker, and storage, the directory where it writes.
-	These may be absent: isCopy, whether the image is a copy of that of the pool; patience, the seconds to try until the pool is there; dataAddress, dataPort and dataSecret, for the workers that read what this one wrote."
+	These may be absent: encrypts, false when what goes to the pool is not encrypted, for a pool of this machine; isCopy, whether the image is a copy of that of the pool; patience, the seconds to try until the pool is there; dataAddress, dataPort, dataSecret and dataEncrypts, for the workers that read what this one wrote."
 
 	^ self new
 		  setConfiguration: aDictionary;
@@ -43,21 +46,48 @@ DsWorker class >> configuration: aDictionary [
 
 { #category : 'starting' }
 DsWorker class >> join: aHost port: aPort secret: aSecret in: aDirectory dataPort: anInteger [
-	"Work for a pool of another machine, until it ends. What I write goes to a new directory in this one, which I remove. The other workers read it through the port for data, or through a free one when it is 0."
+	"Work for a pool of another machine, until it ends. What I write goes to a new directory in this one, which I remove. The other workers read it through the port for data, or through a free one when it is 0. All that goes between the machines is encrypted."
+
+	self
+		join: aHost
+		port: aPort
+		secret: aSecret
+		in: aDirectory
+		dataPort: anInteger
+		encrypts: true
+]
+
+{ #category : 'private' }
+DsWorker class >> join: aHost port: aPort secret: aSecret in: aDirectory dataPort: anInteger encrypts: aBoolean [
 
 	| storage |
 	storage := DsPoolDirectory createIn: aDirectory.
-	^ [
-		  (self configuration: {
-				   (#host -> aHost).
-				   (#port -> aPort).
-				   (#secret -> aSecret).
-				   (#name -> self nameForJoining).
-				   (#storage -> storage fullName).
-				   (#dataAddress -> #[ 0 0 0 0 ]).
-				   (#dataPort -> anInteger).
-				   (#dataSecret -> aSecret).
-				   (#patience -> 60) } asDictionary) run ] ensure: [ storage ensureDeleteAll ]
+	[
+		(self configuration: {
+				 (#host -> aHost).
+				 (#port -> aPort).
+				 (#secret -> aSecret).
+				 (#encrypts -> aBoolean).
+				 (#name -> self nameForJoining).
+				 (#storage -> storage fullName).
+				 (#dataAddress -> #[ 0 0 0 0 ]).
+				 (#dataPort -> anInteger).
+				 (#dataSecret -> aSecret).
+				 (#dataEncrypts -> aBoolean).
+				 (#patience -> 60) } asDictionary) run ] ensure: [ storage ensureDeleteAll ]
+]
+
+{ #category : 'starting' }
+DsWorker class >> joinUnprotected: aHost port: aPort secret: aSecret in: aDirectory dataPort: anInteger [
+	"Work for a pool that was told to wait with #listenUnprotectedOn:port:secret:. Nothing is encrypted."
+
+	self
+		join: aHost
+		port: aPort
+		secret: aSecret
+		in: aDirectory
+		dataPort: anInteger
+		encrypts: false
 ]
 
 { #category : 'starting' }
@@ -146,8 +176,15 @@ DsWorker >> connectAs: aRole [
 
 	| result |
 	result := self openConnection.
-	(DsHandshake secret: (configuration at: #secret)) join: result as: aRole name: self name.
+	self handshake join: result as: aRole name: self name.
 	^ result
+]
+
+{ #category : 'private - pool' }
+DsWorker >> dataHost [
+	"The name for me of the machine of the pool, when I ask one of its workers for data."
+
+	^ configuration at: #dataHost ifAbsent: [ configuration at: #host ]
 ]
 
 { #category : 'private - pool' }
@@ -164,13 +201,30 @@ DsWorker >> description [
 	^ result
 ]
 
+{ #category : 'private - pool' }
+DsWorker >> discardKeptFile: aPath [
+
+	keptStore discardFile: aPath.
+	current ifNil: [ keptStore taskEnded ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> dropKept: id [
+	"No task can begin meanwhile: the process that reads starts them, and runs me."
+
+	keptStore drop: id.
+	current ifNil: [ keptStore taskEnded ]
+]
+
 { #category : 'private - tasks' }
 DsWorker >> end: id with: aKind bytes: aByteArray [
-	"An answer goes once: the task may have been cancelled, or failed in a process that it started."
+	"An answer goes once: the task may have been cancelled, or failed in a process that it started. What I keep since the last answer goes first, so that the pool knows it when it gives the next tasks."
 
 	current = id ifFalse: [ ^ self ].
 	current := nil.
 	taskProcess := nil.
+	keptStore taskEnded.
+	self sendKept.
 	[ connection send: aKind id: id bytes: aByteArray ]
 		on: ConnectionClosed
 		do: [ :error | "The process that reads knows it too" ]
@@ -195,7 +249,27 @@ DsWorker >> handle: aFrame [
 	aFrame kind = #program ifTrue: [ ^ programs at: aFrame id put: aFrame ].
 	aFrame kind = #forget ifTrue: [ ^ programs removeKey: aFrame id ifAbsent: [ ] ].
 	aFrame kind = #places ifTrue: [ ^ self places: aFrame object ].
+	aFrame kind = #drop ifTrue: [ ^ self dropKept: aFrame id ].
+	aFrame kind = #discard ifTrue: [ ^ self discardKeptFile: aFrame bytes utf8Decoded ].
+	aFrame kind = #limit ifTrue: [ ^ self keptMemory: aFrame object first ].
 	aFrame kind = #clean ifTrue: [ ^ self remove: aFrame bytes utf8Decoded ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> handshake [
+
+	^ handshake ifNil: [
+		  handshake := DsHandshake secret: (configuration at: #secret) encrypts: (configuration at: #encrypts ifAbsent: [ true ]) ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> keptMemory: bytesOrNil [
+	"The next task finds the new limit. To put away what is over it may take a while, and I go on reading meanwhile."
+
+	keptStore limit: bytesOrNil.
+	[
+		keptStore putAwayWhatIsOver.
+		self sendKept ] forkAt: Processor userSchedulingPriority named: 'Putting away what is kept'
 ]
 
 { #category : 'private - pool' }
@@ -233,6 +307,7 @@ DsWorker >> newRunIn: aDirectoryName [
 	^ (DsRun directory: self storage / aDirectoryName memory: self memory)
 		  storage: self storage fullName;
 		  fetcher: fetcher;
+		  keptStore: keptStore;
 		  yourself
 ]
 
@@ -251,14 +326,8 @@ DsWorker >> openConnection [
 
 { #category : 'private - pool' }
 DsWorker >> places: aDictionary [
-	"A place without an address is on the machine of the pool, whose name I know."
 
-	fetcher ifNil: [ ^ self ].
-	fetcher places: (aDictionary collect: [ :all |
-				 all collect: [ :each |
-						 {
-							 (each first ifNil: [ configuration at: #host ]).
-							 each second } ] ])
+	fetcher ifNotNil: [ fetcher places: aDictionary poolHost: self dataHost ]
 ]
 
 { #category : 'private - pool' }
@@ -324,7 +393,7 @@ DsWorker >> remove: aDirectoryName [
 
 { #category : 'running' }
 DsWorker >> run [
-	"Answer when the pool said to stop, or is gone. Signal DsRefused when it does not want me."
+	"Answer when the pool said to stop, or is gone. Signal DsRefused when it does not want me, and DsTlsFailure when somebody changed what it sent."
 
 	| description |
 	(DsWorkerErrorHandler on: self) install.
@@ -337,7 +406,9 @@ DsWorker >> run [
 	[
 		[ self readFrames ]
 			on: ConnectionClosed
-			do: [ :error | self poolIsGone ] ] ensure: [ self leave ]
+			do: [ :error |
+					self poolIsGone.
+					(error isKindOf: DsTlsFailure) ifTrue: [ error pass ] ] ] ensure: [ self leave ]
 ]
 
 { #category : 'private - tasks' }
@@ -351,11 +422,28 @@ DsWorker >> runTask: aFrame [
 		do: [ :unhandled | self fail: aFrame id with: (self causeOf: unhandled) ]
 ]
 
+{ #category : 'private - pool' }
+DsWorker >> sendKept [
+	"Tell the pool what has changed in what I keep. One process at a time, so that the pool gets the changes in their order."
+
+	reporting critical: [
+			[ keptStore takeChanges ifNotEmpty: [ :changes | connection send: #kept id: 0 object: changes ] ]
+				on: ConnectionClosed
+				do: [ :error | "The process that reads knows it too" ] ]
+]
+
 { #category : 'initialization' }
 DsWorker >> setConfiguration: aDictionary [
 
 	configuration := aDictionary.
-	programs := Dictionary new
+	programs := Dictionary new.
+	reporting := Mutex new.
+	keptStore := DsKeptStore
+		             directory: self storage
+		             holder: {
+				             self storage fullName.
+				             self name }
+		             memory: [ self memory ]
 ]
 
 { #category : 'private - pool' }
@@ -373,16 +461,18 @@ DsWorker >> startBeating [
 
 { #category : 'private - pool' }
 DsWorker >> startDataServer [
-	"Only for a pool that has workers on several machines."
+	"The other workers read through it what I keep in memory, and those of other machines my files."
 
-	| secret |
+	| secret dataHandshake |
 	secret := configuration at: #dataSecret ifAbsent: [ ^ self ].
-	fetcher := DsDataFetcher secret: secret name: self name.
+	dataHandshake := DsHandshake secret: secret encrypts: (configuration at: #dataEncrypts ifAbsent: [ true ]).
+	fetcher := DsDataFetcher handshake: dataHandshake name: self name.
 	dataServer := DsDataServer
 		              storage: self storage
 		              address: (configuration at: #dataAddress)
 		              port: (configuration at: #dataPort)
-		              secret: secret
+		              handshake: dataHandshake.
+	dataServer keptStore: keptStore
 ]
 
 { #category : 'private - tasks' }

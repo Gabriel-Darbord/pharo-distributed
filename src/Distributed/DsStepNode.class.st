@@ -21,10 +21,29 @@ DsStepNode class >> input: aNode step: aStep [
 		  yourself
 ]
 
-{ #category : 'accessing' }
-DsStepNode >> branches [
+{ #category : 'plan' }
+DsStepNode >> branchesIgnoringKept: aBoolean [
 
-	^ input branches collect: [ :each | each with: step ]
+	step needsCut ifTrue: [ input := input withCurrentCut ].
+	^ (input branchesIgnoringKept: aBoolean) collect: [ :each | each with: step ]
+]
+
+{ #category : 'partitions' }
+DsStepNode >> cut [
+
+	^ step keepsKeys ifTrue: [ input cut ]
+]
+
+{ #category : 'partitions' }
+DsStepNode >> hasCurrentCut [
+
+	^ step needsCut or: [ input hasCurrentCut ]
+]
+
+{ #category : 'partitions' }
+DsStepNode >> hasFixedOrder [
+
+	^ step keepsPlaces and: [ input hasFixedOrder ]
 ]
 
 { #category : 'accessing' }

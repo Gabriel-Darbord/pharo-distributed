@@ -3,7 +3,7 @@ I read pieces of files that are in the storage of other workers, from the DsData
 
 The pool tells which workers have which storage, each time one joins or leaves. Workers of one machine that share a storage are asked one after the other, until one answers.
 
-	fetcher := DsDataFetcher secret: aSecret name: 'worker-1'.
+	fetcher := DsDataFetcher handshake: (DsTlsHandshake secret: aSecret) name: 'worker-1'.
 	fetcher places: { ('storage' -> { { 'localhost'. 4000 } }) } asDictionary.
 	fetcher read: 'a file' of: 'storage' from: 0 size: 100
 
@@ -13,10 +13,10 @@ Class {
 	#name : 'DsDataFetcher',
 	#superclass : 'Object',
 	#instVars : [
-		'secret',
 		'name',
 		'places',
-		'connections'
+		'connections',
+		'handshake'
 	],
 	#category : 'Distributed-Machines',
 	#package : 'Distributed',
@@ -24,10 +24,10 @@ Class {
 }
 
 { #category : 'instance creation' }
-DsDataFetcher class >> secret: aSecret name: aString [
+DsDataFetcher class >> handshake: aHandshake name: aString [
 
 	^ self new
-		  setSecret: aSecret name: aString;
+		  setHandshake: aHandshake name: aString;
 		  yourself
 ]
 
@@ -56,6 +56,14 @@ DsDataFetcher >> ask: aPlace for: aRequest [
 			  do: [ :error | nil ] ] ensure: [ isDone ifFalse: [ self forget: aPlace ] ]
 ]
 
+{ #category : 'private' }
+DsDataFetcher >> askPlacesOf: aStorage for: aRequest [
+	"One after the other, until one has it."
+
+	(places at: aStorage ifAbsent: [ #(  ) ]) do: [ :place | (self ask: place for: aRequest) ifNotNil: [ :bytes | ^ bytes ] ].
+	^ nil
+]
+
 { #category : 'operations' }
 DsDataFetcher >> canReach: aStorage [
 
@@ -65,6 +73,13 @@ DsDataFetcher >> canReach: aStorage [
 				  true ]
 				  on: NetworkError , DsRefused
 				  do: [ :error | false ] ]
+]
+
+{ #category : 'operations' }
+DsDataFetcher >> chunk: anInteger of: aMemoryPart [
+	"Answer the bytes, or nil when the worker does not have them any more."
+
+	^ self askPlacesOf: aMemoryPart holder for: (aMemoryPart requestFor: anInteger)
 ]
 
 { #category : 'operations' }
@@ -80,9 +95,29 @@ DsDataFetcher >> connectionTo: aPlace [
 	^ connections at: aPlace ifAbsentPut: [
 			  | connection |
 			  connection := DsConnection to: aPlace first port: aPlace second timeout: 5.
-			  (DsHandshake secret: secret) join: connection as: DsDataServer role name: name.
+			  handshake join: connection as: DsDataServer role name: name.
 			  connection patience: self class timeLimit.
 			  connection ]
+]
+
+{ #category : 'operations' }
+DsDataFetcher >> copy: aPath of: aStorage size: size to: aFile [
+	"Bring a file in pieces, so that it need not fit in the memory. Answer whether all of it came."
+
+	| position |
+	position := 0.
+	aFile binaryWriteStreamDo: [ :stream |
+			[ position < size ] whileTrue: [
+					| bytes |
+					bytes := self
+						         read: aPath
+						         of: aStorage
+						         from: position
+						         size: (size - position min: 1024 * 1024).
+					(bytes isNil or: [ bytes isEmpty ]) ifTrue: [ ^ false ].
+					stream nextPutAll: bytes.
+					position := position + bytes size ] ].
+	^ true
 ]
 
 { #category : 'private' }
@@ -98,21 +133,31 @@ DsDataFetcher >> places: aDictionary [
 	places := aDictionary
 ]
 
+{ #category : 'accessing' }
+DsDataFetcher >> places: aDictionary poolHost: aHost [
+	"As the pool gives them: a place without an address is on its machine, which I know under this name."
+
+	self places: (aDictionary collect: [ :all |
+				 all collect: [ :each |
+						 {
+							 (each first ifNil: [ aHost ]).
+							 each second } ] ])
+]
+
 { #category : 'operations' }
 DsDataFetcher >> read: aPath of: aStorage from: position size: size [
 
-	(places at: aStorage ifAbsent: [ #(  ) ]) do: [ :place |
-			(self ask: place for: {
-					 aPath.
-					 position.
-					 size }) ifNotNil: [ :bytes | ^ bytes ] ].
-	^ nil
+	^ self askPlacesOf: aStorage for: {
+			  #file.
+			  aPath.
+			  position.
+			  size }
 ]
 
 { #category : 'initialization' }
-DsDataFetcher >> setSecret: aSecret name: aString [
+DsDataFetcher >> setHandshake: aHandshake name: aString [
 
-	secret := aSecret.
+	handshake := aHandshake.
 	name := aString.
 	places := Dictionary new.
 	connections := Dictionary new

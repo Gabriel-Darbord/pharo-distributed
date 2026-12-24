@@ -32,6 +32,12 @@ DsCsvStep >> into: aBlock in: aRun [
 	^ [ :line | aBlock value: (parser rowOf: line) ]
 ]
 
+{ #category : 'testing' }
+DsCsvStep >> keepsPlaces [
+
+	^ true
+]
+
 { #category : 'accessing' }
 DsCsvStep >> label [
 

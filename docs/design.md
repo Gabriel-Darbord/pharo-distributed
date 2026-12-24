@@ -31,6 +31,16 @@ columns and is much faster. [Measurements](measurements.md) says how much.
 `DsBlockCheck` reads the code of each block before it leaves. A block that is
 right here and wrong there would be hard to find otherwise.
 
+A block shares the variables that its method assigns. A collection may be computed
+long after it was made, and a part of it once more when a worker is lost. So
+`DsBlockSnapshot` copies each block that a collection gets, with the values that the
+variables have at that moment. It copies no other object: a large table that a
+hundred collections use would then be there a hundred times.
+
+A block of a Playground is in a method that no class has, which holds each variable
+that the Playground made, for example the pool. `DsBlockSnapshot` compiles the source
+of such a block alone, so that only the variables that it reads travel with it.
+
 ## A job
 
 A collection is a node that knows the nodes before it. When a result is asked
@@ -49,9 +59,61 @@ stage each read their part of all these files.
   the bounds of the partitions. Each task of the next stage merges what the runs
   hold between two bounds.
 
+A task combines values in a `DsKeyTable`: one search for each record, and the pairs
+stay in the order in which they came. Combining does not pay when nearly every key
+is new. A task sees that after its first records, and writes the next ones as they
+are. It looks again after some time, each time a longer one.
+
 The files are on the disk of the worker that wrote them. A worker of the same
 machine reads them directly. For others, a `DsDataServer` in each worker sends
 them.
+
+### Partitions that are cut already
+
+A node knows its `DsCut`: by which rule its elements were spread, and in how many
+partitions. An exchange that asks for the cut that is there already becomes a step
+of the same task. A join of two collections with the same cut is one task for each
+partition, which reads both sides (`DsAlignedJoinReader`). So a task can have
+branches: each side of the join is a chain of steps of its own, which may begin from
+a file, a kept partition or an exchange.
+
+## Kept partitions
+
+`keep` puts a `DsKeepStep` in the chain. It writes the elements that go through it in
+chunks, as bytes, and lets them go on to the next step. They are bytes for three
+reasons: their size is known, another worker or a file can take them as they are,
+and a task that changes an object does not change what is kept.
+
+- **In the worker**, `DsKeptStore` holds the chunks and counts them against the
+  limit. It puts away what was not used for the longest time, but never for another
+  partition of the same collection. A partition that is not complete was never
+  there. A task that stops at the first elements keeps nothing: to write a chunk, it
+  would have to compute elements that nobody wants.
+- **Files** are written once for each partition. A worker reads the file that it has.
+  When two workers write the same partition at the same moment, the pool takes the
+  first file that it hears of, and the other worker removes its own.
+- **In the pool**, `DsKept` knows which partitions there are, and where. The workers
+  tell it with each result. It is told about losses in the same way: a task that does
+  not find a partition says so, and the job goes on without it.
+- **When a job starts**, a partition that is there replaces all the steps before it.
+  An exchange that nobody needs any more is not run. When a partition is lost while
+  the job runs, the job goes back to the steps, for this partition only.
+- **`DsPlacement`** gives a task to the worker that has its data. It waits for that
+  worker for one second. Then any worker takes the task, and reads the data through
+  the `DsDataServer` of the first.
+
+The number of a `DsKept` says which content is meant. New code gives a new number, so
+that no worker can answer with what the old code made.
+
+`saved` is not a step. It is a job that writes the partitions to files in the
+directory of the pool, and a new node that reads these files and knows no node before
+it. That is what ends the history. What was refused: to save by itself after so many
+rounds. It would write large files at a moment that nobody chose.
+
+The files say where the pairs are, and the code of the moment put them there. When
+code has changed since, nobody can tell whether it would still put them there. So a
+join or a group that relies on the cut of saved pairs asks when its job begins
+(`DsNode>>withCurrentCut`), and puts an exchange before itself when code has changed.
 
 ## More data than memory
 
@@ -62,6 +124,43 @@ part that is still too large is cut again. A sort has only runs, which it merges
 One thing cannot be cut: the values of a single key for `groupByKey`. They must
 fit in the memory of a worker.
 
+## Between machines
+
+`DsTlsHandshake` encrypts a connection with TLS before the first frame. It calls
+the OpenSSL that the virtual machine or the system brings, through FFI. The
+sockets stay those of Pharo: `DsTlsSession` only turns bytes into other bytes.
+
+The user has one secret and should need nothing else. So both sides make the same
+key and the same certificate from it:
+
+1. `scrypt` makes 32 bytes from the secret. This is slow on purpose, against who
+   tries many secrets.
+2. These bytes are a private key (Ed25519), and the key signs a certificate. No
+   part of it depends on the machine or the time, so all sides get the same bytes.
+3. Each side shows this certificate and accepts no other one.
+
+TLS checks that who shows a certificate has its key. So each side knows that the
+other one knows the secret. The certificate does not say which machine it is, and
+no name of a machine is checked.
+
+Only TLS 1.3 is allowed: it has no old cipher to choose by mistake, and a secret
+that is found later does not open what was recorded. There are no resumed
+sessions. After the handshake of TLS, the older proof with HMAC still runs inside
+of it: it gives the role and the name of who connects.
+
+What was refused:
+
+- **The TLS plugin of the virtual machine** (`SqueakSSL`). On a Mac it reaches
+  TLS 1.2 at most and takes the certificate of a server from the keychain only. On
+  no system can it ask the other side for a certificate or refuse an old protocol,
+  and it tells only the name in a certificate, which anybody can copy.
+- **A pre-shared key of TLS.** It is made for this case, but OpenSSL then calls
+  back into the image during each handshake. That is fragile in an image with many
+  processes, and one that is copied while it runs.
+- **Files of the user**, with keys and certificates. They have to be made, copied
+  to each machine and renewed. The secret already says who may take part, and more
+  files would not say it better.
+
 ## Failures
 
 - A lost task runs again on another worker.
@@ -69,6 +168,9 @@ fit in the memory of a worker.
   then the task that wanted to read it.
 - Each attempt has a number. What comes from an attempt that nobody waits for is
   dropped, and its files are removed.
+- A worker that is killed may leave files of a kept collection that was dropped a
+  moment before. When the pool loses a worker, it removes the files of all
+  collections that it does not know.
 - `writeLinesTo:` gives the files their names at the end, so that a failed job
   leaves none.
 - A worker that loses its pool ends itself, and removes the directory of the

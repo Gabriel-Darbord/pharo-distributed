@@ -57,7 +57,12 @@ Class {
 		'codePrints',
 		'comparing',
 		'parentDirectory',
-		'aloneSince'
+		'aloneSince',
+		'joinEncrypts',
+		'kept',
+		'keptMemory',
+		'codeNumber',
+		'dataServer'
 	],
 	#classVars : [
 		'Running'
@@ -138,6 +143,7 @@ DsPool >> accept: aWorker [
 
 	failedStarts := 0.
 	aWorker mustCompare: false.
+	self sendKeptMemoryTo: { aWorker }.
 	self sendPlaces
 ]
 
@@ -150,6 +156,13 @@ DsPool >> addJob: aJob [
 			  jobs size >= 20 ifTrue: [ jobs removeFirst ].
 			  jobs add: aJob.
 			  jobNumber ]
+]
+
+{ #category : 'kept' }
+DsPool >> addKept: aKept [
+	"From now on I tell it what the workers keep of it."
+
+	self changeKept: [ kept add: aKept ]
 ]
 
 { #category : 'private' }
@@ -167,15 +180,37 @@ DsPool >> ask: aBlock [
 
 { #category : 'private - dispatcher' }
 DsPool >> assign [
-	"Give the waiting tasks to the idle workers."
+	"Give the waiting tasks to the idle workers, in their order. A task whose data is kept waits a moment for a worker that has it."
 
+	| free index |
 	waiting ifEmpty: [ ^ self ].
 	self renewOutdated.
 	self compareCode.
-	[ waiting isEmpty ] whileFalse: [
-			| worker |
-			worker := workers detect: [ :each | each isFree ] ifNone: [ ^ self ].
-			self give: waiting removeFirst to: worker ]
+	free := workers select: [ :each | each isFree ].
+	index := 1.
+	[ free isEmpty or: [ index > waiting size ] ] whileFalse: [
+			| task |
+			task := waiting at: index.
+			(task workerAmong: free of: workers) ifNil: [ index := index + 1 ] ifNotNil: [ :worker |
+					waiting removeAt: index.
+					self give: task to: worker.
+					worker isFree ifFalse: [ free remove: worker ] ] ]
+]
+
+{ #category : 'saving' }
+DsPool >> bring: aStored to: aFile with: aFetcher [
+	"Have the file of a task on this machine. Answer whether that worked: the worker that wrote it may be gone."
+
+	aStored path ifNil: [ ^ true ].
+	aStored storage = self storage ifFalse: [
+			aFetcher places: (self ask: [ self places ]) poolHost: launcher localHost.
+			^ aFetcher
+				  copy: aStored path
+				  of: aStored storage
+				  size: aStored bytes
+				  to: aFile ].
+	aStored path asFileReference moveTo: aFile.
+	^ true
 ]
 
 { #category : 'tasks' }
@@ -185,6 +220,15 @@ DsPool >> cancel: aFuture [
 	self dispatch: [
 			waiting removeAllSuchThat: [ :each | each future == aFuture ].
 			self runningAttempts do: [ :each | each task future == aFuture ifTrue: [ each stop ] ] ]
+]
+
+{ #category : 'private - kept' }
+DsPool >> changeKept: aBlock [
+	"The dispatcher changes what I hold, when there is one."
+
+	isRunning
+		ifTrue: [ self dispatch: aBlock ]
+		ifFalse: aBlock
 ]
 
 { #category : 'private - workers' }
@@ -218,16 +262,25 @@ DsPool >> checkThatSomeoneWorks [
 
 { #category : 'private - code' }
 DsPool >> codeChanged: anAnnouncement [
-	"The workers have the code from before this change. Many changes may come one after the other: only the next task needs to know."
+	"The workers have the code from before this change. Many changes may come one after the other: only the next task needs to know. What is kept was made by the old code."
 
+	codeNumber := codeNumber + 1.
 	self dispatch: [
 			codePrints := nil.
 			comparing := nil.
 			launcher forgetCopy.
+			kept do: [ :each | each isPlanned ifTrue: [ self dropKept: each renew ] ].
 			workers do: [ :each |
 					(each isCopy or: [ each isStarting and: [ imageFile isNil and: [ each isLocal ] ] ])
 						ifTrue: [ each isOutdated: true ]
 						ifFalse: [ each isStarting ifFalse: [ each mustCompare: true ] ] ] ]
+]
+
+{ #category : 'private - code' }
+DsPool >> codeNumber [
+	"Another one each time that code has changed here."
+
+	^ codeNumber
 ]
 
 { #category : 'private - code' }
@@ -314,15 +367,25 @@ DsPool >> dispatch: aBlock [
 	events nextPut: aBlock
 ]
 
+{ #category : 'private - kept' }
+DsPool >> dropKept: id [
+	"Leave nothing of it, in memory or in files. A worker does it when it reads this, which may be after I do."
+
+	workers do: [ :each | each send: #drop id: id ].
+	DsKeptStore removeDirectory: directory / (DsKeptStore directoryNameOf: id)
+]
+
 { #category : 'private' }
 DsPool >> failAll: aString [
+	"The workers are gone."
 
 	(workers collect: [ :each | each attempt ] thenSelect: [ :each | each isNotNil ]) do: [ :each | waiting add: each task ].
 	waiting do: [ :each |
 			each future fail: (DsCancelled new
 					 messageText: aString;
 					 yourself) ].
-	waiting := OrderedCollection new
+	waiting := OrderedCollection new.
+	kept do: [ :each | each clear ]
 ]
 
 { #category : 'private - workers' }
@@ -344,6 +407,33 @@ DsPool >> fillWorkers [
 	"Start the workers that are missing on this machine."
 
 	workerCount - (workers count: [ :each | each isLocal ]) timesRepeat: [ self startWorker ]
+]
+
+{ #category : 'kept' }
+DsPool >> forgetKept: aKept [
+	"It was dropped."
+
+	self changeKept: [
+			kept remove: aKept ifAbsent: [ ].
+			isRunning ifTrue: [ self dropKept: aKept id ] ]
+]
+
+{ #category : 'kept' }
+DsPool >> forgetKept: id index: index in: aPlace [
+	"A worker did not find this partition in the memory of the one at the place."
+
+	self ask: [ kept do: [ :each | each id = id ifTrue: [ each forget: index in: aPlace ] ] ]
+]
+
+{ #category : 'kept' }
+DsPool >> forgetKeptIn: aStorage path: aPathOrNil [
+	"The file is lost, or all of the storage. Answer whether something was kept there."
+
+	^ self ask: [
+			  | touched |
+			  touched := kept select: [ :each | each isIn: aStorage path: aPathOrNil ].
+			  touched do: [ :each | each forgetStorage: aStorage path: aPathOrNil ].
+			  touched isNotEmpty ]
 ]
 
 { #category : 'programs' }
@@ -398,9 +488,11 @@ DsPool >> initialize [
 	listeners := OrderedCollection new.
 	lostWorkers := OrderedCollection new.
 	jobs := OrderedCollection new.
+	kept := OrderedCollection new.
 	nextId := 0.
 	workerNumber := 0.
 	jobNumber := 0.
+	codeNumber := 0.
 	failedStarts := 0.
 	secondAttempts := 0
 ]
@@ -438,6 +530,35 @@ DsPool >> inspectionJobs: aBuilder [
 ]
 
 { #category : 'inspector' }
+DsPool >> inspectionKept: aBuilder [
+
+	<inspectorPresentationOrder: 2 title: 'Kept'>
+	^ DsUserInterface
+		  tableOf: [ kept asArray ]
+		  columns: {
+				  {
+					  'Partitions'.
+					  [ :each | each countText ] }.
+				  {
+					  'Records'.
+					  [ :each | each rows ] }.
+				  (DsJobReport bytes: [ :each | each memoryBytes ] titled: 'In memory').
+				  (DsJobReport bytes: [ :each | each diskBytes ] titled: 'On disk').
+				  {
+					  'Uses'.
+					  [ :each | each uses ] }.
+				  {
+					  'Skew'.
+					  [ :each | each skew ratio ].
+					  [ :ratio | DsSkew textOfRatio: ratio ] }.
+				  {
+					  'Collection'.
+					  [ :each | each title ] } }
+		  for: self newestJob
+		  builder: aBuilder
+]
+
+{ #category : 'inspector' }
 DsPool >> inspectionWorkers: aBuilder [
 
 	<inspectorPresentationOrder: 1 title: 'Workers'>
@@ -455,6 +576,7 @@ DsPool >> inspectionWorkers: aBuilder [
 					  [ :worker | worker taskCount ] }.
 				  (DsJobReport bytes: [ :worker | worker memory ] titled: 'Memory').
 				  (DsJobReport bytes: [ :worker | worker peakMemory ] titled: 'Most memory').
+				  (DsJobReport bytes: [ :worker | self keptBytesOf: worker ] titled: 'Kept').
 				  {
 					  'Place'.
 					  [ :worker | worker placeText ] } }
@@ -475,6 +597,12 @@ DsPool >> jobs [
 	^ jobs copy
 ]
 
+{ #category : 'private' }
+DsPool >> joinHandshake [
+
+	^ DsHandshake secret: joinSecret encrypts: joinEncrypts
+]
+
 { #category : 'accessing' }
 DsPool >> joinPort [
 	"The port where the workers of other machines connect, or nil."
@@ -492,6 +620,42 @@ DsPool >> joined: aConnection as: aRole name: aName [
 		          detect: [ :each | each name = aName and: [ each isStarting and: [ each isLocal not ] ] ]
 		          ifNone: [ workers add: (DsWorkerProxy pool: self name: aName process: nil) ].
 	worker connect: aConnection as: aRole
+]
+
+{ #category : 'kept' }
+DsPool >> kept [
+	"What is known of each collection that keeps its partitions: a DsKept, until it is dropped."
+
+	^ kept copy
+]
+
+{ #category : 'kept' }
+DsPool >> keptBytesOf: aWorker [
+	"How much memory it uses for all that is kept."
+
+	^ kept asArray inject: 0 into: [ :sum :each | sum + (each bytesIn: aWorker) ]
+]
+
+{ #category : 'settings' }
+DsPool >> keptMemory [
+
+	^ keptMemory
+]
+
+{ #category : 'settings' }
+DsPool >> keptMemory: bytesOrNil [
+	"How much memory one worker may use for the partitions that it keeps, of all collections together. With nil, the default, it is a third of what the copy of this image leaves of #memoryLimit. 0 keeps nothing in memory.
+	When I run already, the workers put away at once what is over the limit."
+
+	keptMemory := bytesOrNil.
+	isRunning ifTrue: [ self dispatch: [ self sendKeptMemoryTo: workers ] ]
+]
+
+{ #category : 'kept' }
+DsPool >> keptReport [
+	"Answer a text with a line for each collection that keeps its partitions: how much of it is in memory and on disk, and how often it was used. #kept answers what tells more of each."
+
+	^ DsKeptReport textOfAll: kept asArray
 ]
 
 { #category : 'collections' }
@@ -531,13 +695,35 @@ DsPool >> linesOf: aPath encoding: anEncoding skippingFirst: skipsFirst [
 
 { #category : 'settings' }
 DsPool >> listenOn: anAddress port: anInteger secret: aSecret [
-	"Let workers of other machines join, before I start. The address is one of this machine, as #[ 192 168 1 10 ] or '192.168.1.10', and '0.0.0.0' is all of them. Who knows the secret can run any code here and in the workers. What goes through the network can be read by who sees it: use a tunnel or a private network."
+	"Let workers of other machines join, before I start. The address is one of this machine, as #[ 192 168 1 10 ] or '192.168.1.10', and '0.0.0.0' is all of them. All that goes between the machines is encrypted, and both sides prove that they know the secret. Who knows it can run any code here and in the workers."
+
+	self
+		listenOn: anAddress
+		port: anInteger
+		secret: aSecret
+		encrypts: true
+]
+
+{ #category : 'private' }
+DsPool >> listenOn: anAddress port: anInteger secret: aSecret encrypts: aBoolean [
 
 	joinAddress := anAddress isString
 		               ifTrue: [ ((anAddress substrings: '.') collect: [ :each | each asInteger ]) asByteArray ]
 		               ifFalse: [ anAddress ].
 	joinPort := anInteger.
-	joinSecret := aSecret
+	joinSecret := aSecret.
+	joinEncrypts := aBoolean
+]
+
+{ #category : 'settings' }
+DsPool >> listenUnprotectedOn: anAddress port: anInteger secret: aSecret [
+	"As #listenOn:port:secret:, but nothing is encrypted: who sees the network can read the data and the code, and who can change what goes through it can run any code here. Only for a network that is protected in another way. The workers must be started with --unprotected."
+
+	self
+		listenOn: anAddress
+		port: anInteger
+		secret: aSecret
+		encrypts: false
 ]
 
 { #category : 'settings' }
@@ -598,6 +784,13 @@ DsPool >> memoryLimit: bytes [
 	memoryLimit := bytes
 ]
 
+{ #category : 'saving' }
+DsPool >> newDataFetcher [
+	"It reads the files that workers of other machines wrote."
+
+	^ DsDataFetcher handshake: (joinSecret ifNotNil: [ self joinHandshake ]) name: 'pool'
+]
+
 { #category : 'private - dispatcher' }
 DsPool >> newId [
 
@@ -641,13 +834,19 @@ DsPool >> open [
 
 { #category : 'private' }
 DsPool >> openForOtherMachines [
+	"The workers of this machine let those of the others read what they have. So do I, for what was saved: there may be no worker on this machine."
 
-	launcher dataAddress: joinAddress secret: joinSecret.
+	launcher dataAddress: joinAddress secret: joinSecret encrypts: joinEncrypts.
 	listeners add: (DsListener
 			 address: joinAddress
 			 port: joinPort
-			 secret: joinSecret
-			 do: [ :connection :role :name | self dispatch: [ self joined: connection as: role name: name ] ])
+			 handshake: self joinHandshake
+			 do: [ :connection :role :name | self dispatch: [ self joined: connection as: role name: name ] ]).
+	dataServer := DsDataServer
+		              storage: directory
+		              address: joinAddress
+		              port: 0
+		              handshake: self joinHandshake
 ]
 
 { #category : 'collections' }
@@ -694,6 +893,23 @@ DsPool >> pieceSizeFor: byteCount [
 	"Enough pieces to share the work, none so small that starting its task costs more than reading it, none so large that it fills a worker."
 
 	^ (byteCount // ((workers size max: workerCount) * 4 max: 1) max: 1024 * 1024) min: 32 * 1024 * 1024
+]
+
+{ #category : 'private - workers' }
+DsPool >> places [
+	"Answer from whom the workers get the files of each storage, and what one worker keeps in memory: an address and a port, or several."
+
+	| places |
+	places := Dictionary new.
+	workers do: [ :each |
+			each place ifNotNil: [ :place |
+					(places at: each storage ifAbsentPut: [ OrderedCollection new ]) add: place.
+					places at: each keptPlace put: { place } ] ].
+	dataServer ifNotNil: [
+			(places at: self storage ifAbsentPut: [ OrderedCollection new ]) add: {
+					nil.
+					dataServer port } ].
+	^ places collect: [ :each | each asArray ]
 ]
 
 { #category : 'accessing' }
@@ -755,7 +971,7 @@ DsPool >> refuse: aWorker because: aReason [
 	| attempt |
 	attempt := aWorker attempt.
 	aWorker refuse: aReason.
-	workers remove: aWorker.
+	self remove: aWorker.
 	self rememberLoss: aWorker name , ': ' , aReason.
 	attempt ifNotNil: [ self lost: attempt because: aReason ].
 	aWorker isLocal ifTrue: [ failedStarts := failedStarts + 1 ].
@@ -768,6 +984,17 @@ DsPool >> rememberLoss: aString [
 
 	lostWorkers size > 100 ifTrue: [ lostWorkers removeFirst ].
 	lostWorkers add: aString
+]
+
+{ #category : 'private - workers' }
+DsPool >> remove: aWorker [
+	"With it goes what it kept in memory. The files of a worker of this machine stay: they are in the directory of all of them. Only those of collections that were dropped go: perhaps it was the one that had to remove them."
+
+	workers remove: aWorker.
+	kept do: [ :each | each forgetWorker: aWorker ].
+	aWorker isLocal
+		ifTrue: [ DsKeptStore removeDirectoriesIn: directory besides: (kept collect: [ :each | each id ]) ]
+		ifFalse: [ kept do: [ :each | each forgetStorage: aWorker storage path: nil ] ]
 ]
 
 { #category : 'jobs' }
@@ -794,7 +1021,7 @@ DsPool >> renewOutdated [
 	outdated do: [ :each |
 			each quit.
 			each giveUp.
-			workers remove: each ].
+			self remove: each ].
 	self fillWorkers
 ]
 
@@ -838,16 +1065,20 @@ DsPool >> secondAttempts [
 	^ secondAttempts
 ]
 
+{ #category : 'private - kept' }
+DsPool >> sendKeptMemoryTo: someWorkers [
+	"One that is starting gets it later: see #accept:."
+
+	| bytes |
+	bytes := DsSerializer bytesOf: { keptMemory }.
+	someWorkers do: [ :each | each send: #limit id: 0 bytes: bytes ]
+]
+
 { #category : 'private - workers' }
 DsPool >> sendPlaces [
-	"Tell all the workers from whom they get the files of each storage."
 
-	| places bytes |
-	joinSecret ifNil: [ ^ self ].
-	places := Dictionary new.
-	workers do: [ :each |
-		each place ifNotNil: [ :place | (places at: each storage ifAbsentPut: [ OrderedCollection new ]) add: place ] ].
-	bytes := DsSerializer bytesOf: (places collect: [ :each | each asArray ]).
+	| bytes |
+	bytes := DsSerializer bytesOf: self places.
 	workers do: [ :each | each send: #places id: 0 bytes: bytes ]
 ]
 
@@ -915,7 +1146,9 @@ DsPool >> stopProcesses [
 		ticker.
 		dispatcher } do: [ :each | each ifNotNil: [ each terminate ] ].
 	poller ifNotNil: [ poller stop ].
-	listeners do: [ :each | each stop ]
+	listeners do: [ :each | each stop ].
+	dataServer ifNotNil: [ dataServer stop ].
+	dataServer := nil
 ]
 
 { #category : 'private - workers' }
@@ -929,6 +1162,13 @@ DsPool >> stopTooLong: anAttempt [
 							  task timeLimit humanReadablePrintString });
 			 yourself).
 	task attempts do: [ :each | each stop ]
+]
+
+{ #category : 'saving' }
+DsPool >> storage [
+	"The name of my directory, as the workers of this machine call their storage."
+
+	^ directory fullName
 ]
 
 { #category : 'settings' }
@@ -1059,7 +1299,7 @@ DsPool >> worker: aWorker isLostBecause: aReason [
 	(attempt isNil and: [ aWorker isStarting and: [ aWorker isLocal ] ]) ifTrue: [ failedStarts := failedStarts + 1 ].
 	words := aWorker lastWords.
 	aWorker giveUp.
-	workers remove: aWorker.
+	self remove: aWorker.
 	self rememberLoss: (String streamContents: [ :stream |
 				 stream
 					 nextPutAll: aWorker name;
@@ -1086,10 +1326,23 @@ DsPool >> worker: aWorker isReady: aDictionary [
 		ifFalse: [ self accept: aWorker ]
 ]
 
+{ #category : 'private - kept' }
+DsPool >> worker: aWorker keeps: changes [
+	"Each change tells the id of what it is about. When nobody knows the id any more, the worker began before it was dropped."
+
+	changes do: [ :change |
+			kept
+				detect: [ :each | each id = change second ]
+				ifFound: [ :found |
+					(found worker: aWorker changed: change) ifNotNil: [ :part | aWorker send: #discard id: 0 bytes: part path utf8Encoded ] ]
+				ifNone: [ self dropKept: change second ] ]
+]
+
 { #category : 'private - dispatcher' }
 DsPool >> worker: aWorker sent: aFrame [
 
 	aWorker isGone ifTrue: [ ^ self ].
+	aFrame kind = #kept ifTrue: [ ^ self worker: aWorker keeps: aFrame object ].
 	aFrame kind = #ready
 		ifTrue: [ self worker: aWorker isReady: aFrame object ]
 		ifFalse: [ self worker: aWorker answered: aFrame ].
