@@ -71,6 +71,13 @@ DsStep >> label [
 				  nextPutAll: block distributedLabel ]
 ]
 
+{ #category : 'testing' }
+DsStep >> needsCut [
+	"Whether I only work when all the pairs of a key are in one partition."
+
+	^ false
+]
+
 { #category : 'printing' }
 DsStep >> printOn: aStream [
 

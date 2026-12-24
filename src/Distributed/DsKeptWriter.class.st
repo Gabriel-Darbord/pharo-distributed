@@ -68,11 +68,7 @@ DsKeptWriter >> finish [
 						 goesToDisk: step goesToDisk) ]
 		ifNotNil: [
 				file close.
-				store
-					addFile: file
-					rows: rows
-					for: step
-					index: index ].
+				store addFile: file for: step index: index ].
 	run close: self
 ]
 

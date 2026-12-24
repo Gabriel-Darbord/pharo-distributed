@@ -143,6 +143,7 @@ DsPool >> accept: aWorker [
 
 	failedStarts := 0.
 	aWorker mustCompare: false.
+	self sendKeptMemoryTo: { aWorker }.
 	self sendPlaces
 ]
 
@@ -645,9 +646,11 @@ DsPool >> keptMemory [
 
 { #category : 'settings' }
 DsPool >> keptMemory: bytesOrNil [
-	"How much memory one worker may use for the partitions that it keeps, of all collections together. With nil, the default, it is a third of what the copy of this image leaves of #memoryLimit. 0 keeps nothing in memory."
+	"How much memory one worker may use for the partitions that it keeps, of all collections together. With nil, the default, it is a third of what the copy of this image leaves of #memoryLimit. 0 keeps nothing in memory.
+	When I run already, the workers put away at once what is over the limit."
 
-	keptMemory := bytesOrNil
+	keptMemory := bytesOrNil.
+	isRunning ifTrue: [ self dispatch: [ self sendKeptMemoryTo: workers ] ]
 ]
 
 { #category : 'kept' }
@@ -1062,6 +1065,15 @@ DsPool >> secondAttempts [
 	^ secondAttempts
 ]
 
+{ #category : 'private - kept' }
+DsPool >> sendKeptMemoryTo: someWorkers [
+	"One that is starting gets it later: see #accept:."
+
+	| bytes |
+	bytes := DsSerializer bytesOf: { keptMemory }.
+	someWorkers do: [ :each | each send: #limit id: 0 bytes: bytes ]
+]
+
 { #category : 'private - workers' }
 DsPool >> sendPlaces [
 
@@ -1321,7 +1333,8 @@ DsPool >> worker: aWorker keeps: changes [
 	changes do: [ :change |
 			kept
 				detect: [ :each | each id = change second ]
-				ifFound: [ :found | found worker: aWorker changed: change ]
+				ifFound: [ :found |
+					(found worker: aWorker changed: change) ifNotNil: [ :part | aWorker send: #discard id: 0 bytes: part path utf8Encoded ] ]
 				ifNone: [ self dropKept: change second ] ]
 ]
 

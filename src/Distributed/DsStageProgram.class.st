@@ -25,6 +25,7 @@ DsStageProgram class >> branches: branches output: anOutput [
 DsStageProgram >> run: aTaskPiece in: aRun [
 	"Answer a DsStageResult."
 
+	aRun needsAll: output needsAll.
 	^ aRun execute: [
 			  | target |
 			  target := output openIn: aRun.

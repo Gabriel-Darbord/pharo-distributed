@@ -426,7 +426,10 @@ DsCollection >> partitionedBy: aBlock into: anInteger [
 DsCollection >> partitionedByKey [
 	"My elements are pairs. Answer them with all the pairs of a key in one partition. What comes after by key then moves nothing: #reduceByKey:, #groupByKey, #injectByKey:into:combine:, and a join with a collection that is cut in the same way. That pays when the result is kept and used several times."
 
-	^ node cut ifNil: [ self partitionedByKey: (self partitionsAfter: { node }) ] ifNotNil: [ self ]
+	node cut ifNil: [ ^ self partitionedByKey: (self partitionsAfter: { node }) ].
+	^ node hasCurrentCut
+		  ifTrue: [ self ]
+		  ifFalse: [ self class pool: pool node: node withCurrentCut ]
 ]
 
 { #category : 'partitions' }
@@ -522,7 +525,7 @@ DsCollection >> saved [
 	saved := DsSaved pool: pool label: node label.
 	[ (self jobFor: DsSaveOutput new) saveIn: saved ] ifCurtailed: [ saved drop ].
 	pool addKept: saved.
-	^ self class pool: pool node: (DsSavedNode saved: saved cut: node cut)
+	^ self class pool: pool node: (DsSavedNode saved: saved cut: (node hasCurrentCut ifTrue: [ node cut ]))
 ]
 
 { #category : 'enumerating' }

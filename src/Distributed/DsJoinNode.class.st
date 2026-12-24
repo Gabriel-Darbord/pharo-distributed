@@ -31,6 +31,8 @@ DsJoinNode >> branchesIgnoringKept: aBoolean [
 	"What is cut has one branch: that of the exchange that cut it, or of what was kept after it."
 
 	| branches |
+	left := left withCurrentCut.
+	right := right withCurrentCut.
 	branches := (left branchesIgnoringKept: aBoolean) , (right branchesIgnoringKept: aBoolean).
 	^ { (DsBranch leaf: (DsNestedLeaf
 			    label: self label , ' with partitions that are cut in the same way'

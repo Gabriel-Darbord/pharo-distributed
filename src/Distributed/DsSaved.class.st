@@ -4,13 +4,14 @@ I am a collection whose partitions are all in files of the pool, on its machine.
 	sums := (pool partition: (1 to: 1000)) saved.
 	sums kept report
 
-New code does not change me: my elements are those that were computed when I was saved.
+New code does not change me: my elements are those that were computed when I was saved, and they stay in the same partitions. I remember which code that was: with other code, a key may belong in another partition (see DsNode>>#hasCurrentCut).
 "
 Class {
 	#name : 'DsSaved',
 	#superclass : 'DsKept',
 	#instVars : [
-		'failures'
+		'failures',
+		'codeNumber'
 	],
 	#category : 'Distributed-Keeping',
 	#package : 'Distributed',
@@ -73,10 +74,24 @@ DsSaved >> initialize [
 	failures := 0
 ]
 
+{ #category : 'testing' }
+DsSaved >> isOfCurrentCode [
+	"Whether no code has changed since the job that wrote my files began."
+
+	^ codeNumber = pool codeNumber
+]
+
 { #category : 'planning' }
 DsSaved >> partitionCount: anInteger [
 
 	self expect: (1 to: anInteger)
+]
+
+{ #category : 'initialization' }
+DsSaved >> setPool: aPool label: aString goesToDisk: aBoolean [
+
+	super setPool: aPool label: aString goesToDisk: aBoolean.
+	codeNumber := aPool codeNumber
 ]
 
 { #category : 'errors' }

@@ -19,7 +19,8 @@ Class {
 		'fetcher',
 		'dataServer',
 		'handshake',
-		'keptStore'
+		'keptStore',
+		'reporting'
 	],
 	#category : 'Distributed-Pool',
 	#package : 'Distributed',
@@ -200,6 +201,21 @@ DsWorker >> description [
 	^ result
 ]
 
+{ #category : 'private - pool' }
+DsWorker >> discardKeptFile: aPath [
+
+	keptStore discardFile: aPath.
+	current ifNil: [ keptStore taskEnded ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> dropKept: id [
+	"No task can begin meanwhile: the process that reads starts them, and runs me."
+
+	keptStore drop: id.
+	current ifNil: [ keptStore taskEnded ]
+]
+
 { #category : 'private - tasks' }
 DsWorker >> end: id with: aKind bytes: aByteArray [
 	"An answer goes once: the task may have been cancelled, or failed in a process that it started. What I keep since the last answer goes first, so that the pool knows it when it gives the next tasks."
@@ -207,9 +223,9 @@ DsWorker >> end: id with: aKind bytes: aByteArray [
 	current = id ifFalse: [ ^ self ].
 	current := nil.
 	taskProcess := nil.
-	[
-		keptStore takeChanges ifNotEmpty: [ :changes | connection send: #kept id: 0 object: changes ].
-		connection send: aKind id: id bytes: aByteArray ]
+	keptStore taskEnded.
+	self sendKept.
+	[ connection send: aKind id: id bytes: aByteArray ]
 		on: ConnectionClosed
 		do: [ :error | "The process that reads knows it too" ]
 ]
@@ -233,7 +249,9 @@ DsWorker >> handle: aFrame [
 	aFrame kind = #program ifTrue: [ ^ programs at: aFrame id put: aFrame ].
 	aFrame kind = #forget ifTrue: [ ^ programs removeKey: aFrame id ifAbsent: [ ] ].
 	aFrame kind = #places ifTrue: [ ^ self places: aFrame object ].
-	aFrame kind = #drop ifTrue: [ ^ keptStore drop: aFrame id ].
+	aFrame kind = #drop ifTrue: [ ^ self dropKept: aFrame id ].
+	aFrame kind = #discard ifTrue: [ ^ self discardKeptFile: aFrame bytes utf8Decoded ].
+	aFrame kind = #limit ifTrue: [ ^ self keptMemory: aFrame object first ].
 	aFrame kind = #clean ifTrue: [ ^ self remove: aFrame bytes utf8Decoded ]
 ]
 
@@ -242,6 +260,16 @@ DsWorker >> handshake [
 
 	^ handshake ifNil: [
 		  handshake := DsHandshake secret: (configuration at: #secret) encrypts: (configuration at: #encrypts ifAbsent: [ true ]) ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> keptMemory: bytesOrNil [
+	"The next task finds the new limit. To put away what is over it may take a while, and I go on reading meanwhile."
+
+	keptStore limit: bytesOrNil.
+	[
+		keptStore putAwayWhatIsOver.
+		self sendKept ] forkAt: Processor userSchedulingPriority named: 'Putting away what is kept'
 ]
 
 { #category : 'private - pool' }
@@ -394,11 +422,22 @@ DsWorker >> runTask: aFrame [
 		do: [ :unhandled | self fail: aFrame id with: (self causeOf: unhandled) ]
 ]
 
+{ #category : 'private - pool' }
+DsWorker >> sendKept [
+	"Tell the pool what has changed in what I keep. One process at a time, so that the pool gets the changes in their order."
+
+	reporting critical: [
+			[ keptStore takeChanges ifNotEmpty: [ :changes | connection send: #kept id: 0 object: changes ] ]
+				on: ConnectionClosed
+				do: [ :error | "The process that reads knows it too" ] ]
+]
+
 { #category : 'initialization' }
 DsWorker >> setConfiguration: aDictionary [
 
 	configuration := aDictionary.
 	programs := Dictionary new.
+	reporting := Mutex new.
 	keptStore := DsKeptStore
 		             directory: self storage
 		             holder: {

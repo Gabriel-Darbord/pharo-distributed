@@ -3,13 +3,14 @@ I spread pairs by what a block of the user answers for the key, an integer, modu
 
 	DsBlockCut partitions: 8 block: [ :key | key // 1000 ]
 
-Nobody can say whether two blocks do the same, so two of us are equal when they have the same block: the same object, or the same selector.
+Two of us are equal when their blocks surely do the same: the same selector, or blocks from the same place in the code that know the same objects. Nobody can say that of blocks from two places.
+
+I hold the block without what ties it to its method. That method may hold the collection from which the user made this one, and all the history before it.
 "
 Class {
 	#name : 'DsBlockCut',
 	#superclass : 'DsCut',
 	#instVars : [
-		'block',
 		'function'
 	],
 	#category : 'Distributed-Exchange',
@@ -28,25 +29,37 @@ DsBlockCut class >> partitions: anInteger block: aBlockOrSelector [
 { #category : 'comparing' }
 DsBlockCut >> = anObject [
 
-	^ super = anObject and: [ block = anObject block ]
+	^ super = anObject and: [ self doesTheSameAs: anObject function ]
+]
+
+{ #category : 'private' }
+DsBlockCut >> doesTheSameAs: anotherFunction [
+	"A block that a program meets again is another object, with the same code."
+
+	(function isBlock and: [ anotherFunction isBlock ]) ifFalse: [ ^ function = anotherFunction ].
+	function compiledBlock == anotherFunction compiledBlock ifFalse: [ ^ false ].
+	^ (1 to: function numCopiedValues) allSatisfy: [ :index | (function at: index) == (anotherFunction at: index) ]
 ]
 
 { #category : 'accessing' }
-DsBlockCut >> block [
+DsBlockCut >> function [
+	"What the workers get of the block, or the selector."
 
-	^ block
+	^ function
 ]
 
 { #category : 'comparing' }
 DsBlockCut >> hash [
 
-	^ super hash bitXor: block hash
+	^ super hash bitXor: (function isBlock
+			   ifTrue: [ function compiledBlock identityHash ]
+			   ifFalse: [ function hash ])
 ]
 
 { #category : 'accessing' }
 DsBlockCut >> label [
 
-	^ 'by key: ' , block distributedLabel
+	^ 'by key: ' , function distributedLabel
 ]
 
 { #category : 'accessing' }
@@ -58,6 +71,5 @@ DsBlockCut >> output [
 { #category : 'initialization' }
 DsBlockCut >> setBlock: aBlockOrSelector [
 
-	block := aBlockOrSelector.
 	function := aBlockOrSelector distributedFunction
 ]

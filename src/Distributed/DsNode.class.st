@@ -39,7 +39,7 @@ DsNode >> cut [
 DsNode >> cutBy: aCut [
 	"Answer a node with my pairs, cut in this way. Nothing moves when they are already."
 
-	self cut = aCut ifTrue: [ ^ self ].
+	(self hasCurrentCut and: [ self cut = aCut ]) ifTrue: [ ^ self ].
 	^ (DsExchange
 		   label: aCut label
 		   inputs: { self }
@@ -55,6 +55,13 @@ DsNode >> exchanges [
 	"When I am at the beginning of a branch: what must run before me."
 
 	^ #(  )
+]
+
+{ #category : 'partitions' }
+DsNode >> hasCurrentCut [
+	"Whether the code of now would put my pairs in the partitions where they are. Only what #saved wrote stays when code changes."
+
+	^ true
 ]
 
 { #category : 'partitions' }
@@ -118,4 +125,13 @@ DsNode >> printOn: aStream [
 		nextPut: $(;
 		print: self label;
 		nextPut: $)
+]
+
+{ #category : 'partitions' }
+DsNode >> withCurrentCut [
+	"Answer a node with my pairs where the code of now puts them, for one that needs the pairs of a key together. It asks when a job begins: code may have changed since the plan was made."
+
+	^ self hasCurrentCut
+		  ifTrue: [ self ]
+		  ifFalse: [ self cutBy: self cut ]
 ]

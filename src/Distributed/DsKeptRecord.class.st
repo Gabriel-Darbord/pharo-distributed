@@ -26,6 +26,16 @@ DsKeptRecord class >> index: anInteger [
 ]
 
 { #category : 'changing' }
+DsKeptRecord >> addPart: aPart [
+	"Two workers may write the same partition at the same moment. One file is enough: answer the new one when there is one already, and nil when I take it."
+
+	part ifNil: [
+			self part: aPart.
+			^ nil ].
+	^ (self isIn: aPart storage path: aPart path) ifFalse: [ aPart ]
+]
+
+{ #category : 'changing' }
 DsKeptRecord >> addUse [
 
 	uses := uses + 1
@@ -163,12 +173,13 @@ DsKeptRecord >> uses [
 
 { #category : 'changing' }
 DsKeptRecord >> worker: aWorker changed: aChange [
+	"Answer the DsPart of a file that is not needed, or nil."
 
 	self forgetWorker: aWorker.
-	aChange first = #gone ifTrue: [ ^ self ].
+	aChange first = #gone ifTrue: [ ^ nil ].
+	aChange first = #disk ifTrue: [ ^ self addPart: aChange sixth ].
 	rows := aChange fourth.
 	bytes := aChange fifth.
-	aChange first = #disk
-		ifTrue: [ part := aChange sixth ]
-		ifFalse: [ copies := copies copyWith: aWorker -> aChange sixth ]
+	copies := copies copyWith: aWorker -> aChange sixth.
+	^ nil
 ]

@@ -47,6 +47,12 @@ DsKeptNode >> cut [
 ]
 
 { #category : 'partitions' }
+DsKeptNode >> hasCurrentCut [
+
+	^ input hasCurrentCut
+]
+
+{ #category : 'partitions' }
 DsKeptNode >> hasFixedOrder [
 
 	^ input hasFixedOrder

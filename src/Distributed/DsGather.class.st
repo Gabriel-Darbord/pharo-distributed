@@ -31,6 +31,12 @@ DsGather >> limit: anInteger [
 	limit := anInteger
 ]
 
+{ #category : 'testing' }
+DsGather >> needsAll [
+
+	^ limit isNil
+]
+
 { #category : 'accessing' }
 DsGather >> targetClass [
 

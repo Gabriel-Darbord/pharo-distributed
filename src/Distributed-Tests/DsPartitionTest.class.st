@@ -142,6 +142,22 @@ DsPartitionTest >> testByKeyWithABlock [
 		equals: #( #( 0 1 2 3 4 ) #( 5 6 7 8 9 ) #( 10 11 12 13 14 ) #( 15 16 ) )
 ]
 
+{ #category : 'tests - cut' }
+DsPartitionTest >> testEqualCuts [
+	"The same place in the code and the same objects, or the same selector."
+
+	| cut |
+	cut := [ :divisor :count | DsBlockCut partitions: count block: [ :key | key // divisor ] ].
+	self assert: (cut value: 3 value: 4) equals: (cut value: 3 value: 4).
+	self assert: (cut value: 3 value: 4) hash equals: (cut value: 3 value: 4) hash.
+	self deny: (cut value: 3 value: 4) equals: (cut value: 2 value: 4).
+	self deny: (cut value: 3 value: 4) equals: (cut value: 3 value: 5).
+	self deny: (cut value: 3 value: 4) equals: (DsBlockCut partitions: 4 block: [ :key | key // 3 ]).
+	self deny: (cut value: 3 value: 4) equals: (DsBlockCut partitions: 4 block: #abs).
+	self deny: (DsBlockCut partitions: 4 block: #abs) equals: (DsCut partitions: 4).
+	self assert: (DsBlockCut partitions: 4 block: #abs) equals: (DsBlockCut partitions: 4 block: #abs)
+]
+
 { #category : 'tests - count' }
 DsPartitionTest >> testFewer [
 	"Neighbours are put together."
@@ -240,6 +256,16 @@ DsPartitionTest >> testJoinWithTheSameBlock [
 	| block |
 	block := [ :key | key // 3 ].
 	self assertJoinsOf: (self pairs partitionedByKey: block into: 4) with: (self others partitionedByKey: block into: 4) stages: 3
+]
+
+{ #category : 'tests - join' }
+DsPartitionTest >> testJoinWithTheSameCodeAndOtherObjects [
+	"The block of a loop is another one in each round."
+
+	| cut |
+	cut := [ :pairs :divisor | pairs partitionedByKey: [ :key | key // divisor ] into: 4 ].
+	self assertJoinsOf: (cut value: self pairs value: 3) with: (cut value: self others value: 3) stages: 3.
+	self assertJoinsOf: (cut value: self pairs value: 3) with: (cut value: self others value: 2) stages: 4
 ]
 
 { #category : 'tests - join' }

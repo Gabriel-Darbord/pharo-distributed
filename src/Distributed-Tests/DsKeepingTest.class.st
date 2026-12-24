@@ -149,6 +149,18 @@ DsKeepingTest >> testFewerPartitionsOfWhatIsKept [
 ]
 
 { #category : 'tests' }
+DsKeepingTest >> testFirstAsksForNoMore [
+	"The elements after the first one may be the ones that fail."
+
+	| quotients |
+	quotients := (pool partition: #( 2 0 ) into: 1) collect: [ :each | 10 // each ].
+	self assert: quotients first equals: 5.
+	self assert: quotients keep first equals: 5.
+	self assert: quotients keepInMemory first equals: 5.
+	self assert: (quotients keep collect: [ :each | each + 1 ]) keep first equals: 6
+]
+
+{ #category : 'tests' }
 DsKeepingTest >> testFirstKeepsNoHalfPartition [
 
 	| kept |
@@ -189,6 +201,28 @@ DsKeepingTest >> testLaterJobsDoNotComputeAgain [
 	self assert: (kept kept records collect: [ :each | each uses ]) equals: #( 4 4 4 4 4 ).
 	self assert: (kept kept records collect: [ :each | each rows ]) equals: #( 20 20 20 20 20 ).
 	self assertEmpty: self keptDirectories
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testLessMemoryWhileItRuns [
+	"What has no room any more leaves the memory at once."
+
+	| onDisk again |
+	onDisk := self numbers keep.
+	again := self numbers keepInMemory.
+	self assert: onDisk sum equals: 5050.
+	self assert: again sum equals: 5050.
+	self assert: self computedCount equals: 10.
+	pool keptMemory: 0.
+	self waitUntil: [ onDisk kept memoryBytes = 0 and: [ again kept records isEmpty ] ].
+	self assert: onDisk kept records size equals: 5.
+	self assert: onDisk sum equals: 5050.
+	self assert: self computedCount equals: 10.
+	self assert: again sum equals: 5050.
+	self assert: self computedCount equals: 15.
+	pool keptMemory: nil.
+	2 timesRepeat: [ self assert: again sum equals: 5050 ].
+	self assert: self computedCount equals: 20
 ]
 
 { #category : 'tests - saved' }
@@ -324,6 +358,21 @@ DsKeepingTest >> testNotAskedToKeep [
 ]
 
 { #category : 'tests' }
+DsKeepingTest >> testOneFileForAPartition [
+	"A job that reads the collection several times finds what its other tasks have written. When two workers wrote the same partition, one file stays."
+
+	| kept twice |
+	pool keptMemory: 0.
+	kept := self numbers keep.
+	twice := kept , kept.
+	self assert: (twice , twice , twice) size equals: 600.
+	self waitUntil: [ self keptDirectories first files size = 5 ].
+	self assert: kept kept diskBytes equals: (self keptDirectories first files inject: 0 into: [ :sum :each | sum + each size ]).
+	self assert: (twice , twice , twice) sum equals: 30300.
+	self assert: self keptDirectories first files size equals: 5
+]
+
+{ #category : 'tests' }
 DsKeepingTest >> testPoolThatStartsAgain [
 
 	| kept |
@@ -365,6 +414,48 @@ DsKeepingTest >> testSaved [
 	self assert: saved kept diskBytes > 0.
 	self assert: self computedCount equals: 5.
 	self assert: self keptDirectories size equals: 1
+]
+
+{ #category : 'tests - saved' }
+DsKeepingTest >> testSavedAndNewCode [
+	"The pairs lie where the old code put them. What needs the pairs of a key together cuts them again."
+
+	| cut saved kept fresh joins |
+	self class compile: 'partitionOf: anInteger ^ anInteger' classified: 'generated'.
+	[
+		cut := [ :key | DsKeepingTest new partitionOf: key ].
+		fresh := (self numbers collect: [ :each | each -> each ]) partitionedByKey: cut into: 4.
+		saved := fresh saved.
+		kept := saved keep.
+		self assert: (saved join: fresh) size equals: 100.
+		self assert: pool newestJob stages size equals: 2.
+		joins := {
+			         (saved join: fresh).
+			         (fresh join: saved).
+			         (kept join: fresh).
+			         ((saved reduceByKey: [ :a :b | a + b ]) join: fresh).
+			         (saved partitionedByKey join: fresh) }.
+		self class compile: 'partitionOf: anInteger ^ anInteger + 1' classified: 'generated'.
+		joins do: [ :each | self assert: each size equals: 100 ].
+		self assert: (saved join: fresh) size equals: 100.
+		self assert: (saved saved join: fresh) size equals: 100.
+		self assert: ((saved partitionedByKey: cut into: 4) saved join: fresh) size equals: 100.
+		self assert: (saved groupByKey join: fresh) size equals: 100.
+		self assert: saved values sum equals: 5050 ] ensure: [ self class removeSelector: #partitionOf: ]
+]
+
+{ #category : 'tests - saved' }
+DsKeepingTest >> testSavedDoesNotHoldWhatWasBefore [
+	"The method that holds the collection before is the context of the block that cuts it."
+
+	| step pairs |
+	step := [ :factor :old | (old partitionedByKey: [ :key | key * factor ] into: 2) saved ].
+	pairs := self numbers collect: [ :each | each \\ 13 -> each ].
+	5 timesRepeat: [ pairs := step value: 3 value: pairs ].
+	self waitUntil: [
+			Smalltalk garbageCollect.
+			pool kept size = 1 and: [ self keptDirectories size = 1 ] ].
+	self assert: pairs values sum equals: 5050
 ]
 
 { #category : 'tests - saved' }

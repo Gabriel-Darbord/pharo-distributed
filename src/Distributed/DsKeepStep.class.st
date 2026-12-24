@@ -1,5 +1,7 @@
 "
 I keep the elements that go through me, as bytes in the memory of the worker. A partition counts as kept when all of it has passed. The next steps get the elements after they were written: a block that changes one does not change what is kept.
+
+In a run that stops at the first elements I keep nothing.
 "
 Class {
 	#name : 'DsKeepStep',
@@ -7,8 +9,7 @@ Class {
 	#instVars : [
 		'id',
 		'offset',
-		'goesToDisk',
-		'limit'
+		'goesToDisk'
 	],
 	#category : 'Distributed-Keeping',
 	#package : 'Distributed',
@@ -16,13 +17,10 @@ Class {
 }
 
 { #category : 'instance creation' }
-DsKeepStep class >> id: anInteger offset: anotherInteger goesToDisk: aBoolean limit: bytesOrNil [
+DsKeepStep class >> id: anInteger offset: anotherInteger goesToDisk: aBoolean [
 
 	^ self new
-		  setId: anInteger
-		  offset: anotherInteger
-		  goesToDisk: aBoolean
-		  limit: bytesOrNil;
+		  setId: anInteger offset: anotherInteger goesToDisk: aBoolean;
 		  yourself
 ]
 
@@ -46,8 +44,10 @@ DsKeepStep >> indexIn: aRun [
 
 { #category : 'operations' }
 DsKeepStep >> into: aBlock in: aRun [
+	"To write a chunk I collect elements before they go on. A run that stops at the first ones must not compute more, and would keep nothing: they go straight on."
 
 	| writer |
+	aRun needsAll ifFalse: [ ^ aBlock ].
 	writer := DsKeptWriter
 		          step: self
 		          index: (self indexIn: aRun)
@@ -84,18 +84,10 @@ DsKeepStep >> label [
 		  ifFalse: [ 'keep in memory' ]
 ]
 
-{ #category : 'accessing' }
-DsKeepStep >> limit [
-	"How many bytes a worker may keep, of all collections, or nil for what the worker finds right."
-
-	^ limit
-]
-
 { #category : 'initialization' }
-DsKeepStep >> setId: anInteger offset: anotherInteger goesToDisk: aBoolean limit: bytesOrNil [
+DsKeepStep >> setId: anInteger offset: anotherInteger goesToDisk: aBoolean [
 
 	id := anInteger.
 	offset := anotherInteger.
-	goesToDisk := aBoolean.
-	limit := bytesOrNil
+	goesToDisk := aBoolean
 ]

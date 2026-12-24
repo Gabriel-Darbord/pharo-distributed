@@ -79,6 +79,9 @@ pool := DsPool new
 Without it, a worker keeps up to a third of the memory that the copy of your image
 leaves. With 0, nothing stays in memory: `keep` then uses files only.
 
+You can send `keptMemory:` to a pool that runs. The workers then put away at once
+what is over the new limit.
+
 When a partition needs room, the partitions of other collections make place for
 it, first those that were not used for the longest time. A partition never pushes
 out one of its own collection: in a collection that is too large, that would throw
@@ -130,9 +133,12 @@ gone, the collection cannot be computed, and says so with an error.
   garbage collection.
 - At the end of the pool nothing stays.
 - **When you change code, all that was kept is forgotten**, because the new code
-  could give something else. It is computed again when it is needed. What was
-  `saved` stays as it is.
+  could give something else. It is computed again when it is needed.
+- What was `saved` stays as it is when you change code. But the new code may put a
+  key in another partition. So, after any change of code, an operation that needs the
+  pairs of a key together moves the saved pairs again, in each job. Send `saved` to
+  `partitionedByKey` of the collection to do it once.
 - When a worker is lost, only what it had is computed again.
 
-A partition is only kept when a task read it to its end. `first:` on a sorted
-collection, for example, may stop before that.
+`first`, `first:` and `isEmpty` use what is kept, but they keep nothing. They stop at
+the first elements, and compute none that nobody asked for.

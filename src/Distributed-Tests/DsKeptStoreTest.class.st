@@ -27,13 +27,7 @@ DsKeptStoreTest >> keep: id index: index bytes: count [
 { #category : 'helpers' }
 DsKeptStoreTest >> keep: id index: index bytes: count goesToDisk: aBoolean [
 
-	| step |
-	step := DsKeepStep
-		        id: id
-		        offset: 0
-		        goesToDisk: aBoolean
-		        limit: 100.
-	(store reserve: count for: step) ifFalse: [ ^ false ].
+	(store reserve: count for: (DsKeepStep id: id offset: 0 goesToDisk: aBoolean)) ifFalse: [ ^ false ].
 	store add: (DsKeptData
 			 id: id
 			 index: index
@@ -49,7 +43,8 @@ DsKeptStoreTest >> setUp [
 
 	super setUp.
 	directory := FileLocator temp asFileReference / ('distributed-test-' , UUID new asString).
-	store := DsKeptStore directory: directory holder: #( 'storage' 'worker' ) memory: [ DsShortMemory new ]
+	store := DsKeptStore directory: directory holder: #( 'storage' 'worker' ) memory: [ DsShortMemory new ].
+	store limit: 100
 ]
 
 { #category : 'helpers' }
@@ -66,6 +61,19 @@ DsKeptStoreTest >> tearDown [
 ]
 
 { #category : 'tests' }
+DsKeptStoreTest >> testDiscardedFileGoesWhenNoTaskReadsIt [
+
+	| path |
+	self writeFileOf: 1 index: 1.
+	path := (store pieceOf: 1 index: 1) part path.
+	store discardFile: path.
+	self assert: (store pieceOf: 1 index: 1) isNil.
+	self assert: path asFileReference exists.
+	store taskEnded.
+	self deny: path asFileReference exists
+]
+
+{ #category : 'tests' }
 DsKeptStoreTest >> testDropLeavesNothing [
 
 	self keep: 1 index: 1 bytes: 60.
@@ -79,27 +87,81 @@ DsKeptStoreTest >> testDropLeavesNothing [
 ]
 
 { #category : 'tests' }
+DsKeptStoreTest >> testDroppedIsForgottenWhenNoTaskRuns [
+	"A pool may keep and drop for days."
+
+	1 to: 50 do: [ :id |
+			self keep: id index: 1 bytes: 60.
+			self writeFileOf: id index: 2.
+			store drop: id.
+			store taskEnded ].
+	self assertEmpty: (store instVarNamed: #dropped).
+	self assertEmpty: (store instVarNamed: #files).
+	self assertEmpty: (store instVarNamed: #entries).
+	self assert: store bytes equals: 0
+]
+
+{ #category : 'tests' }
 DsKeptStoreTest >> testDroppedStaysDropped [
 	"A task that ends after the drop puts nothing here."
 
-	| file |
 	store drop: 1.
 	self keep: 1 index: 1 bytes: 60.
 	self assert: store bytes equals: 0.
-	file := store newFileOf: 1 index: 2.
-	file write: #[ 1 2 3 ] rows: 1.
-	file close.
-	store
-		addFile: file
-		rows: 1
-		for: (DsKeepStep
-				 id: 1
-				 offset: 0
-				 goesToDisk: true
-				 limit: nil)
-		index: 2.
+	self writeFileOf: 1 index: 2.
 	self deny: (directory / 'kept-1') exists.
 	self assertEmpty: store takeChanges
+]
+
+{ #category : 'tests' }
+DsKeptStoreTest >> testFileThatIsGone [
+
+	self writeFileOf: 1 index: 1.
+	(directory / 'kept-1') files first ensureDelete.
+	self assert: (store pieceOf: 1 index: 1) isNil.
+	self writeFileOf: 1 index: 1.
+	self assert: (store pieceOf: 1 index: 1) isNotNil.
+	store forgetFile: (store pieceOf: 1 index: 1) part path.
+	self assert: (store pieceOf: 1 index: 1) isNil
+]
+
+{ #category : 'tests' }
+DsKeptStoreTest >> testLowerLimitPutsAway [
+	"First what was not used for the longest time, of any collection."
+
+	self keep: 1 index: 1 bytes: 30.
+	self keep: 1 index: 2 bytes: 30.
+	self
+		keep: 2
+		index: 1
+		bytes: 30
+		goesToDisk: false.
+	store dataOf: 1 index: 1.
+	store takeChanges.
+	store limit: 60.
+	store putAwayWhatIsOver.
+	self assert: self takeKinds equals: #( #( #disk 1 2 ) ).
+	self assert: store bytes equals: 60.
+	store limit: 0.
+	store putAwayWhatIsOver.
+	self assert: self takeKinds equals: #( #( #gone 2 1 ) #( #disk 1 1 ) ).
+	self assert: store bytes equals: 0.
+	self deny: (self keep: 1 index: 3 bytes: 20)
+]
+
+{ #category : 'tests' }
+DsKeptStoreTest >> testLowerLimitWhileATaskWrites [
+
+	self assert: (store reserve: 60 for: (DsKeepStep id: 1 offset: 0 goesToDisk: true)).
+	store limit: 10.
+	store putAwayWhatIsOver.
+	store add: (DsKeptData
+			 id: 1
+			 index: 1
+			 chunks: { (1 -> (ByteArray new: 60)) }
+			 goesToDisk: true).
+	self assert: store bytes equals: 0.
+	self assert: self takeKinds equals: #( #( #memory 1 1 ) #( #disk 1 1 ) )
 ]
 
 { #category : 'tests' }
@@ -125,6 +187,22 @@ DsKeptStoreTest >> testOldestIsForgottenWhenItDoesNotGoToDisk [
 	self keep: 2 index: 1 bytes: 60.
 	self assert: self takeKinds equals: #( #( #memory 1 1 ) #( #gone 1 1 ) #( #memory 2 1 ) ).
 	self deny: directory exists
+]
+
+{ #category : 'tests' }
+DsKeptStoreTest >> testOneFileForAPartition [
+
+	| part told |
+	self writeFileOf: 1 index: 1.
+	part := (store pieceOf: 1 index: 1) part.
+	self writeFileOf: 1 index: 1.
+	self keep: 1 index: 1 bytes: 60.
+	self assert: (self keep: 2 index: 1 bytes: 60).
+	self assert: (store pieceOf: 1 index: 1) part identicalTo: part.
+	self assert: (directory / 'kept-1') files size equals: 1.
+	told := store takeChanges select: [ :each | each first = #disk ] thenCollect: [ :each | each last ].
+	self denyEmpty: told.
+	told do: [ :each | self assert: each identicalTo: part ]
 ]
 
 { #category : 'tests' }
@@ -159,4 +237,14 @@ DsKeptStoreTest >> testWhatIsTooLargePushesNothing [
 	self keep: 1 index: 1 bytes: 60.
 	self deny: (self keep: 2 index: 1 bytes: 101).
 	self assert: (store dataOf: 1 index: 1) rows equals: 7
+]
+
+{ #category : 'helpers' }
+DsKeptStoreTest >> writeFileOf: id index: index [
+
+	| file |
+	file := store newFileOf: id index: index.
+	file write: #[ 1 2 3 ] rows: 1.
+	file close.
+	store addFile: file for: (DsKeepStep id: id offset: 0 goesToDisk: true) index: index
 ]

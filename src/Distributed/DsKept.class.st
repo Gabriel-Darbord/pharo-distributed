@@ -74,7 +74,7 @@ DsKept >> countText [
 { #category : 'accessing' }
 DsKept >> diskBytes [
 
-	^ self records inject: 0 into: [ :sum :each | each part ifNil: [ sum ] ifNotNil: [ sum + each bytes ] ]
+	^ self records inject: 0 into: [ :sum :each | each part ifNil: [ sum ] ifNotNil: [ :part | sum + part bytes ] ]
 ]
 
 { #category : 'changing' }
@@ -323,11 +323,7 @@ DsKept >> stepAt: offset [
 
 	^ lock critical: [
 			  isPlanned := true.
-			  DsKeepStep
-				  id: id
-				  offset: offset
-				  goesToDisk: goesToDisk
-				  limit: pool keptMemory ]
+			  DsKeepStep id: id offset: offset goesToDisk: goesToDisk ]
 ]
 
 { #category : 'printing' }
@@ -345,11 +341,9 @@ DsKept >> uses [
 
 { #category : 'changing' }
 DsKept >> worker: aWorker changed: aChange [
-	"The change is an array: #memory, #disk or #gone, my id, the number of the partition, and for the first two its rows, its bytes, and what reads it: a DsMemoryPart or a DsPart."
+	"The change is an array: #memory, #disk or #gone, my id, the number of the partition, and for the first two its rows, its bytes, and what reads it: a DsMemoryPart or a DsPart. Answer the DsPart of a file that is not needed, or nil."
 
-	lock critical: [
-			| record |
-			isDropped ifTrue: [ ^ self ].
-			record := records at: aChange third ifAbsentPut: [ DsKeptRecord index: aChange third ].
-			record worker: aWorker changed: aChange ]
+	^ lock critical: [
+			  isDropped ifFalse: [
+				  (records at: aChange third ifAbsentPut: [ DsKeptRecord index: aChange third ]) worker: aWorker changed: aChange ] ]
 ]

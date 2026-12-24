@@ -20,7 +20,8 @@ Class {
 		'fetcher',
 		'position',
 		'keptStore',
-		'partition'
+		'partition',
+		'needsAll'
 	],
 	#classVars : [
 		'FileNumber'
@@ -183,6 +184,19 @@ DsRun >> name: aString [
 	name := aString
 ]
 
+{ #category : 'accessing' }
+DsRun >> needsAll [
+	"Whether all the elements are wanted. If not, no step may ask for one before the one before it has gone to the end: it could be one that fails, and that nobody wants."
+
+	^ needsAll
+]
+
+{ #category : 'accessing' }
+DsRun >> needsAll: aBoolean [
+
+	needsAll := aBoolean
+]
+
 { #category : 'files' }
 DsRun >> newFile [
 	"Answer a file that does not exist and is removed at the end. A task may run twice, even in one worker: each run has its own files."
@@ -246,6 +260,7 @@ DsRun >> setDirectory: aDirectory memory: aMemory [
 	name := 'run'.
 	partition := 1.
 	position := 1.
+	needsAll := true.
 	storage := aDirectory fullName.
 	finishers := OrderedCollection new.
 	closers := OrderedCollection new.

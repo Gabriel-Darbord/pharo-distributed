@@ -24,6 +24,7 @@ DsStepNode class >> input: aNode step: aStep [
 { #category : 'plan' }
 DsStepNode >> branchesIgnoringKept: aBoolean [
 
+	step needsCut ifTrue: [ input := input withCurrentCut ].
 	^ (input branchesIgnoringKept: aBoolean) collect: [ :each | each with: step ]
 ]
 
@@ -31,6 +32,12 @@ DsStepNode >> branchesIgnoringKept: aBoolean [
 DsStepNode >> cut [
 
 	^ step keepsKeys ifTrue: [ input cut ]
+]
+
+{ #category : 'partitions' }
+DsStepNode >> hasCurrentCut [
+
+	^ step needsCut or: [ input hasCurrentCut ]
 ]
 
 { #category : 'partitions' }

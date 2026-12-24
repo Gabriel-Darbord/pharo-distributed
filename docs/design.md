@@ -77,7 +77,11 @@ and a task that changes an object does not change what is kept.
 - **In the worker**, `DsKeptStore` holds the chunks and counts them against the
   limit. It puts away what was not used for the longest time, but never for another
   partition of the same collection. A partition that is not complete was never
-  there.
+  there. A task that stops at the first elements keeps nothing: to write a chunk, it
+  would have to compute elements that nobody wants.
+- **Files** are written once for each partition. A worker reads the file that it has.
+  When two workers write the same partition at the same moment, the pool takes the
+  first file that it hears of, and the other worker removes its own.
 - **In the pool**, `DsKept` knows which partitions there are, and where. The workers
   tell it with each result. It is told about losses in the same way: a task that does
   not find a partition says so, and the job goes on without it.
@@ -95,6 +99,11 @@ that no worker can answer with what the old code made.
 directory of the pool, and a new node that reads these files and knows no node before
 it. That is what ends the history. What was refused: to save by itself after so many
 rounds. It would write large files at a moment that nobody chose.
+
+The files say where the pairs are, and the code of the moment put them there. When
+code has changed since, nobody can tell whether it would still put them there. So a
+join or a group that relies on the cut of saved pairs asks when its job begins
+(`DsNode>>withCurrentCut`), and puts an exchange before itself when code has changed.
 
 ## More data than memory
 

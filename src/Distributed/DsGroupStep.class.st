@@ -60,6 +60,12 @@ DsGroupStep >> label [
 	^ label , ', nothing moves'
 ]
 
+{ #category : 'testing' }
+DsGroupStep >> needsCut [
+
+	^ true
+]
+
 { #category : 'initialization' }
 DsGroupStep >> setLabel: aString combiner: aCombiner [
 

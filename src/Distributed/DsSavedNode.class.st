@@ -29,8 +29,15 @@ DsSavedNode >> branchesIgnoringKept: aBoolean [
 
 { #category : 'partitions' }
 DsSavedNode >> cut [
+	"How my pairs were cut when they were saved. New code may put a key in another partition: see #hasCurrentCut."
 
 	^ cut
+]
+
+{ #category : 'partitions' }
+DsSavedNode >> hasCurrentCut [
+
+	^ cut isNil or: [ kept isOfCurrentCode ]
 ]
 
 { #category : 'partitions' }
