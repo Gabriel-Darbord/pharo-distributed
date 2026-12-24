@@ -50,6 +50,8 @@ jobs:
       - uses: hpi-swa/setup-smalltalkCI@bd371622e26479466c994aa017a562df71b26957 # 1.6.4
         with:
           smalltalk-image: Pharo64-14
+      # The scripts that fetch Pharo call it, and the runner does not have it.
+      - run: choco install unzip --version 6.0 --yes --no-progress
       - run: smalltalkci -s Pharo64-14
         shell: bash
         env:

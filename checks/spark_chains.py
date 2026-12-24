@@ -10,6 +10,7 @@ Each line of the file is a JSON object: the data, the operations and the answer.
 DsSparkChains runs the same operations and compares. Needs Java 17 or later.
 """
 import json
+import os
 import random
 import sys
 
@@ -124,6 +125,8 @@ def random_chain(context):
     }
 
 
+# Spark would take the first python3 of the PATH for its workers, which may be another version.
+os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
 context = SparkContext(conf=SparkConf().setMaster("local[4]").set("spark.ui.enabled", "false").set("spark.default.parallelism", "4"))
 context.setLogLevel("ERROR")
 used = {}
