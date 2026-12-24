@@ -159,7 +159,7 @@ DsWorker >> cancel: id [
 	current = id ifFalse: [ ^ self ].
 	process := taskProcess.
 	[
-		process terminate.
+		DsRun terminate: process.
 		self end: id with: #cancelled bytes: #[  ] ] forkAt: Processor userInterruptPriority named: 'Cancelling of a task'
 ]
 
@@ -364,7 +364,7 @@ DsWorker >> process: aProcess failedWith: anException [
 	id := current ifNil: [ ^ self ].
 	process := taskProcess.
 	self fail: id with: anException.
-	process ifNotNil: [ process terminate ]
+	process ifNotNil: [ DsRun terminate: process ]
 ]
 
 { #category : 'accessing' }
@@ -405,6 +405,7 @@ DsWorker >> run [
 
 	| description |
 	(DsWorkerErrorHandler on: self) install.
+	DsRun reset.
 	DsSocketPoller new start.
 	self startDataServer.
 	description := self description.

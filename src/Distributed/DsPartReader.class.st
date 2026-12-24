@@ -32,7 +32,7 @@ DsPartReader >> atEnd [
 { #category : 'private' }
 DsPartReader >> bytesFrom: position size: size [
 
-	stream ifNil: [ stream := part path asFileReference binaryReadStream ].
+	stream ifNil: [ DsRun open: [ stream := part path asFileReference binaryReadStream ] ].
 	stream position: position.
 	^ stream next: size
 ]

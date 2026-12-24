@@ -65,7 +65,7 @@ DsKeptFile >> write: bytes rows: anInteger [
 			[ file parent ensureCreateDirectory ]
 				on: DirectoryExists
 				do: [ :error | "Another worker made it at the same moment" ].
-			stream := file binaryWriteStream ].
+			DsRun open: [ stream := file binaryWriteStream ] ].
 	stream nextPutAll: bytes.
 	extents add: {
 			position.

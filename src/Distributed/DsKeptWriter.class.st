@@ -54,9 +54,10 @@ DsKeptWriter >> close [
 
 { #category : 'writing' }
 DsKeptWriter >> finish [
-	"All the elements have come: the partition counts as kept from now on."
+	"All the elements have come: the partition counts as kept from now on. The file is closed before I am over: when the task is cancelled in between, my end closes it."
 
 	self flush.
+	file ifNotNil: [ self write: [ file close ] ].
 	isOver ifTrue: [ ^ self ].
 	isOver := true.
 	file
@@ -66,9 +67,7 @@ DsKeptWriter >> finish [
 						 index: index
 						 chunks: chunks
 						 goesToDisk: step goesToDisk) ]
-		ifNotNil: [
-				file close.
-				store addFile: file for: step index: index ].
+		ifNotNil: [ store addFile: file for: step index: index ].
 	run close: self
 ]
 

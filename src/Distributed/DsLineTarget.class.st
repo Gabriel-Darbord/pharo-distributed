@@ -38,5 +38,5 @@ DsLineTarget >> open [
 
 	count := 0.
 	file := run temporary: (output createFileFor: run).
-	stream := run closeAtEnd: file binaryWriteStream
+	DsRun open: [ stream := run closeAtEnd: file binaryWriteStream ]
 ]

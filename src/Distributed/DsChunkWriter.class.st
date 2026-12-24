@@ -84,7 +84,7 @@ DsChunkWriter >> learnFrom: count bytes: size [
 DsChunkWriter >> open [
 
 	file := run newFile.
-	stream := run closeAtEnd: file binaryWriteStream
+	DsRun open: [ stream := run closeAtEnd: file binaryWriteStream ]
 ]
 
 { #category : 'initialization' }

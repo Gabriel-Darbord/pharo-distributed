@@ -110,13 +110,20 @@ DsFailureTest >> testLateTaskRunsElsewhere [
 
 { #category : 'tests' }
 DsFailureTest >> testLostFileIsMadeAgain [
-	"The first task after the exchange removes what the tasks before it wrote."
+	"The first task after the exchange removes what the tasks before it wrote, except the one file that the other worker may read: Windows does not remove that one. The other worker waits, so that tasks are left that need the files."
 
-	| directory remove |
+	| directory isRemoved remove |
 	directory := pool directory.
-	remove := self firstIn: marks do: [ (directory / 'job-1') files do: [ :each | each ensureDelete ] ].
+	isRemoved := marks / 'removed'.
+	remove := self firstIn: marks do: [
+			          (directory / 'job-1') files do: [ :each |
+					          [ each ensureDelete ]
+						          on: FileException
+						          do: [ :error | "The other files are enough" ] ].
+			          isRemoved ensureCreateDirectory ].
 	self assertSums: ((self sums: [ :each |  ]) collectPartitions: [ :all |
 				 remove value.
+				 [ isRemoved exists ] whileFalse: [ 10 milliSeconds wait ].
 				 all ]).
 	self assert: pool jobs last stages first losses > 0
 ]

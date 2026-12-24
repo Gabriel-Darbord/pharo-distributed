@@ -58,8 +58,9 @@ DsTextPiece >> blockSize [
 DsTextPiece >> do: aBlock [
 
 	| stream |
-	stream := path asFileReference binaryReadStream.
-	[ self linesOf: stream do: aBlock ] ensure: [ stream close ]
+	[
+		DsRun open: [ stream := path asFileReference binaryReadStream ].
+		self linesOf: stream do: aBlock ] ensure: [ stream ifNotNil: [ stream close ] ]
 ]
 
 { #category : 'accessing' }
