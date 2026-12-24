@@ -102,7 +102,7 @@ DsRoundsKillCheck >> killIn: aPool collecting: pids [
 		(random next * 3000) rounded milliSeconds wait.
 		pids addAll: (self pidsOf: aPool).
 		self countKeptOf: aPool.
-		DsLibC uniqueInstance kill: ((self pidsOf: aPool) atRandom: random).
+		DsSystem current kill: ((self pidsOf: aPool) atRandom: random).
 		kills := kills + 1 ] repeat
 ]
 

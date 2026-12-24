@@ -133,7 +133,7 @@ DsKillCheck >> round: aPool within: seconds expecting: anArray [
 	[
 		(seconds * random next * 1000) rounded milliSeconds wait.
 		isOver ifFalse: [
-				DsLibC uniqueInstance kill: ((self pidsOf: aPool) atRandom: random).
+				DsSystem current kill: ((self pidsOf: aPool) atRandom: random).
 				kills := kills + 1 ] ] forkAt: Processor activePriority + 1.
 	result := [ (self resultIn: aPool) asArray ]
 		          on: Error
@@ -150,7 +150,7 @@ DsKillCheck >> round: aPool within: seconds expecting: anArray [
 { #category : 'workers' }
 DsKillCheck >> runningOf: pids [
 
-	^ pids select: [ :each | DsLibC uniqueInstance isRunning: each ]
+	^ pids select: [ :each | DsSystem current isRunning: each ]
 ]
 
 { #category : 'images' }

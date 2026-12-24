@@ -36,7 +36,7 @@ DsHandshake class >> newSecret [
 { #category : 'accessing' }
 DsHandshake class >> randomBytes: count [
 
-	^ '/dev/urandom' asFileReference binaryReadStreamDo: [ :stream | stream next: count ]
+	^ DsSystem current randomBytes: count
 ]
 
 { #category : 'instance creation' }

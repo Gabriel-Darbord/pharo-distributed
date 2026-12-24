@@ -4,8 +4,11 @@ I find OpenSSL for my two subclasses, which call its two libraries: DsLibCrypto 
 	DsOpenSSL version. ""'3' or '1.1'""
 	DsLibSSL uniqueInstance libraryName
 
+The system knows where it can be: see DsSystem>>#libraryFilesOf:version:.
+
 - macOS: the files that the virtual machine brings.
 - Linux: OpenSSL 3 of the system first, because the system keeps it up to date. Then OpenSSL 1.1, which the virtual machine brings.
+- Windows: the files that the virtual machine brings, then those that an installer of OpenSSL put under Program Files. Windows has no OpenSSL of its own.
 
 I only look for files whose name says their version. On Linux the virtual machine also has an OpenSSL 1.0, which knows no TLS 1.3, and macOS ends a program that loads a libssl without a version.
 
@@ -65,8 +68,10 @@ DsOpenSSL class >> libraries [
 DsOpenSSL class >> signalNotFound [
 
 	DsTlsFailure signal:
-		('Connections between machines are encrypted, and no OpenSSL was found for that. These files were looked for: {1}. A pool that is told to listen unprotected does without'
-			 format: { (', ' join: (self versions flatCollect: [ :version | DsLibSSL uniqueInstance candidatesOfVersion: version ])) })
+		('Connections between machines are encrypted, and no OpenSSL was found for that. These files were looked for: {1}. {2}. A pool that is told to listen unprotected does without'
+			 format: {
+					 (', ' join: (self versions flatCollect: [ :version | DsLibSSL uniqueInstance candidatesOfVersion: version ])).
+					 DsSystem current openSSLAdvice })
 ]
 
 { #category : 'system startup' }
@@ -99,42 +104,18 @@ DsOpenSSL >> baseName [
 { #category : 'private' }
 DsOpenSSL >> candidatesOfVersion: aString [
 
-	^ OSPlatform current isMacOS
-		  ifTrue: [ self macCandidatesOfVersion: aString ]
-		  ifFalse: [ self unixCandidatesOfVersion: aString ]
+	^ DsSystem current libraryFilesOf: self baseName version: aString
 ]
 
 { #category : 'private' }
 DsOpenSSL >> fileOfVersion: aString [
 	"Answer nil when there is none."
 
-	^ (self candidatesOfVersion: aString) detect: [ :each | DsDynamicLinker uniqueInstance canLoad: each ] ifNone: [ nil ]
+	^ (self candidatesOfVersion: aString) detect: [ :each | DsSystem current canLoad: each ] ifNone: [ nil ]
 ]
 
 { #category : 'accessing' }
 DsOpenSSL >> libraryName [
 
 	^ self fileOfVersion: self class version
-]
-
-{ #category : 'private' }
-DsOpenSSL >> macCandidatesOfVersion: aString [
-
-	^ { (Smalltalk vm binary parent / 'Plugins' / ('{1}.{2}.dylib' format: {
-			    self baseName.
-			    aString })) fullName }
-]
-
-{ #category : 'private' }
-DsOpenSSL >> unixCandidatesOfVersion: aString [
-	"The system looks for a name without a directory in its own ones."
-
-	| name |
-	name := '{1}.so.{2}' format: {
-			        self baseName.
-			        aString }.
-	^ {
-		  name.
-		  (Smalltalk vm binary parent / name) fullName.
-		  (Smalltalk vm binary parent / 'lib' / name) fullName }
 ]

@@ -1,0 +1,208 @@
+"
+I start one process on Windows, without a window. What it prints goes to a file.
+
+	(DsWindowsStart words: { 'C:\Windows\System32\where.exe'. 'where' } log: 'where.log' asFileReference) start
+
+The process gets the handles of the log and of an empty input, and no other one of this image: I list them. Otherwise it would hold the sockets of this image, and a connection would stay open after this image has closed it, or has died.
+
+The log can be deleted and renamed while the process still writes to it, as on Unix.
+
+The numbers in my methods are offsets in structures of the Windows API, for 64 bits: Pharo has no other virtual machine for Windows any more.
+"
+Class {
+	#name : 'DsWindowsStart',
+	#superclass : 'Object',
+	#instVars : [
+		'words',
+		'log',
+		'handles'
+	],
+	#category : 'Distributed-System',
+	#package : 'Distributed',
+	#tag : 'System'
+}
+
+{ #category : 'instance creation' }
+DsWindowsStart class >> words: aCollection log: aFileReference [
+	"The first word is the path of the program."
+
+	^ self new
+		  setWords: aCollection log: aFileReference;
+		  yourself
+]
+
+{ #category : 'private' }
+DsWindowsStart >> commandLine [
+
+	^ String space join: (words collect: [ :each | self quoted: each ])
+]
+
+{ #category : 'private' }
+DsWindowsStart >> initialize: attributes inherited: inherited [
+
+	| handleList size |
+	handleList := 16r20002.
+	size := ByteArray new: 8.
+	size unsignedLongAt: 1 put: self sizeOfAttributes.
+	(self library initializeAttributes: attributes count: 1 size: size) = 0 ifTrue: [ self signalNotStarted ].
+	(self library
+		 updateAttributes: attributes
+		 attribute: handleList
+		 value: inherited
+		 size: 16) = 0 ifTrue: [ self signalNotStarted ]
+]
+
+{ #category : 'accessing' }
+DsWindowsStart >> library [
+
+	^ DsWindowsLibrary uniqueInstance
+]
+
+{ #category : 'private' }
+DsWindowsStart >> open: aPath access: access share: share disposition: disposition [
+	"The 1 at 17 lets the new process inherit the handle."
+
+	| security handle |
+	security := ByteArray new: 24.
+	security
+		unsignedLongAt: 1 put: 24;
+		unsignedLongAt: 17 put: 1.
+	handle := self library
+		          createFile: (DsSystem current wide: aPath)
+		          access: access
+		          share: share
+		          security: security
+		          disposition: disposition
+		          attributes: 0.
+	handle asInteger = 16rFFFFFFFFFFFFFFFF ifTrue: [ DsSystem current signalLastError: 'Cannot open ' , aPath ].
+	handles add: handle.
+	^ handle
+]
+
+{ #category : 'private' }
+DsWindowsStart >> openInput [
+
+	| read shared existing |
+	read := 16r80000000.
+	shared := 3.
+	existing := 3.
+	^ self
+		  open: 'NUL'
+		  access: read
+		  share: shared
+		  disposition: existing
+]
+
+{ #category : 'private' }
+DsWindowsStart >> openLog [
+
+	| write sharedAndDeletable always |
+	write := 16r40000000.
+	sharedAndDeletable := 7.
+	always := 2.
+	^ self
+		  open: (DsSystem current pathOf: log)
+		  access: write
+		  share: sharedAndDeletable
+		  disposition: always
+]
+
+{ #category : 'private' }
+DsWindowsStart >> quoted: aString [
+	"Answer the string as one word, as programs for Windows cut their command line: a backslash means itself, except before a quote."
+
+	^ String streamContents: [ :stream |
+			  | backslashes |
+			  backslashes := 0.
+			  stream nextPut: $".
+			  aString do: [ :each |
+					  each = $" ifTrue: [ stream next: backslashes + 1 put: $\ ].
+					  backslashes := each = $\
+						                 ifTrue: [ backslashes + 1 ]
+						                 ifFalse: [ 0 ].
+					  stream nextPut: each ].
+			  stream
+				  next: backslashes put: $\;
+				  nextPut: $" ]
+]
+
+{ #category : 'initialization' }
+DsWindowsStart >> setWords: aCollection log: aFileReference [
+
+	words := aCollection.
+	log := aFileReference.
+	handles := OrderedCollection new
+]
+
+{ #category : 'private' }
+DsWindowsStart >> signalNotStarted [
+
+	DsSystem current signalLastError: 'Cannot start ' , words first
+]
+
+{ #category : 'private' }
+DsWindowsStart >> sizeOfAttributes [
+	"The function answers false and says how much it needs."
+
+	| size |
+	size := ByteArray new: 8.
+	self library initializeAttributes: ExternalAddress null count: 1 size: size.
+	^ size unsignedLongAt: 1
+]
+
+{ #category : 'operations' }
+DsWindowsStart >> start [
+	"Answer the DsWindowsProcess."
+
+	^ [
+		  | input output |
+		  input := self openInput.
+		  output := self openLog.
+		  self startReading: input writing: output ] ensure: [ handles do: [ :each | self library closeHandle: each ] ]
+]
+
+{ #category : 'private' }
+DsWindowsStart >> startReading: input writing: output [
+
+	^ ExternalAddress
+		  allocateMemoryOfSizes: {
+				  self sizeOfAttributes.
+				  16 }
+		  during: [ :attributes :inherited |
+				  inherited
+					  pointerAt: 1 put: input;
+					  pointerAt: 9 put: output.
+				  self initialize: attributes inherited: inherited.
+				  [ self startWith: (self startupReading: input writing: output attributes: attributes) ] ensure: [
+					  self library deleteAttributes: attributes ] ]
+]
+
+{ #category : 'private' }
+DsWindowsStart >> startWith: startup [
+
+	| information noWindow withAttributes |
+	noWindow := 16r08000000.
+	withAttributes := 16r00080000.
+	information := ByteArray new: 24.
+	(self library
+		 createProcess: (DsSystem current wide: self commandLine)
+		 flags: noWindow + withAttributes
+		 startup: startup
+		 into: information) = 0 ifTrue: [ self signalNotStarted ].
+	self library closeHandle: (information pointerAt: 9).
+	^ DsWindowsProcess pid: (information unsignedLongAt: 17) log: log handle: (information pointerAt: 1)
+]
+
+{ #category : 'private' }
+DsWindowsStart >> startupReading: input writing: output attributes: attributes [
+	"A STARTUPINFOEXW. The flag 16r100 says that it has handles."
+
+	^ (ByteArray new: 112)
+		  unsignedLongAt: 1 put: 112;
+		  unsignedLongAt: 61 put: 16r100;
+		  pointerAt: 81 put: input;
+		  pointerAt: 89 put: output;
+		  pointerAt: 97 put: output;
+		  pointerAt: 105 put: attributes;
+		  yourself
+]

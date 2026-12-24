@@ -40,7 +40,7 @@ DsKeepingTest >> killWorkerNamed: aName [
 	| worker count |
 	count := pool lostWorkers size.
 	worker := pool workers detect: [ :each | each name = aName ].
-	DsLibC uniqueInstance kill: worker process pid.
+	DsSystem current kill: worker process pid.
 	self waitUntil: [ pool lostWorkers size > count ]
 ]
 

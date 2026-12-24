@@ -360,7 +360,7 @@ DsTaskTest >> testWorkersAreOtherProcesses [
 	who := [
 		       {
 			       NetNameResolver localHostName.
-			       DsLibC uniqueInstance processId } ].
+			       DsSystem current processId } ].
 	self deny: (self valueOf: (self pool submit: who)) equals: who value
 ]
 

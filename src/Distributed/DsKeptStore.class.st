@@ -280,7 +280,7 @@ DsKeptStore >> newFileOf: id index: index [
 
 	^ DsKeptFile on: directory / (self directoryNameOf: id) / ('{1}-{2}-{3}' format: {
 				   index.
-				   DsLibC uniqueInstance processId.
+				   DsSystem current processId.
 				   DsRun nextFileNumber })
 ]
 

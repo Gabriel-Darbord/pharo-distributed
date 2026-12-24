@@ -37,7 +37,7 @@ DsPoolTest >> defaultTimeLimit [
 { #category : 'helpers' }
 DsPoolTest >> isRunning: pid [
 
-	^ DsLibC uniqueInstance isRunning: pid
+	^ DsSystem current isRunning: pid
 ]
 
 { #category : 'helpers' }
@@ -75,14 +75,6 @@ DsPoolTest >> startup: isImageStarting [
 	noticeAnswer := Notification signal: 'A file is missing'
 ]
 
-{ #category : 'helpers' }
-DsPoolTest >> stopSignal [
-
-	^ OSPlatform current isMacOS
-		  ifTrue: [ 17 ]
-		  ifFalse: [ 19 ]
-]
-
 { #category : 'running' }
 DsPoolTest >> tearDown [
 
@@ -94,7 +86,7 @@ DsPoolTest >> tearDown [
 DsPoolTest >> testDirectoryIsPrivate [
 
 	pool start.
-	self assert: ((LibC resultOfCommand: 'ls -ld ' , pool directory fullName) beginsWith: 'drwx------')
+	self assert: (DsSystem current isPrivate: pool directory)
 ]
 
 { #category : 'tests - start' }
@@ -114,7 +106,7 @@ DsPoolTest >> testReplacedWorkerHasTheNewCode [
 		pool start.
 		self assert: ((pool submit: #answerForAWorker with: self class new) valueWithin: 20 seconds) equals: 41.
 		self class compile: 'answerForAWorker ^ 42' classified: 'generated'.
-		self processIds do: [ :each | DsLibC uniqueInstance kill: each ].
+		self processIds do: [ :each | DsSystem current kill: each ].
 		self waitUntil: [ pool lostWorkers size = 2 ].
 		self assert: ((pool submit: #answerForAWorker with: self class new) valueWithin: 20 seconds) equals: 42 ] ensure: [
 		self class removeSelector: #answerForAWorker ]
@@ -127,7 +119,7 @@ DsPoolTest >> testSecretIsNotAnArgument [
 	pool start.
 	self waitForWorkers.
 	self assertEmpty: pool lostWorkers.
-	commands := self processIds collect: [ :each | DsProcess commandOf: each ].
+	commands := self processIds collect: [ :each | DsSystem current commandOf: each ].
 	commands do: [ :each |
 			self assert: (each includesSubstring: '--configuration').
 			self deny: (each includesSubstring: 'secret') ].
@@ -193,11 +185,11 @@ DsPoolTest >> testTaskOfAKilledWorkerRunsAgain [
 	marks := pool directory / 'marks'.
 	marks ensureCreateDirectory.
 	future := pool submit: [
-			          (marks / DsLibC uniqueInstance processId printString) ensureCreateFile.
+			          (marks / DsSystem current processId printString) ensureCreateFile.
 			          marks files size = 1 ifTrue: [ 1 hour wait ].
 			          #done ].
 	self waitUntil: [ marks files notEmpty ].
-	DsLibC uniqueInstance kill: marks files first basename asInteger.
+	DsSystem current kill: marks files first basename asInteger.
 	self assert: (future valueWithin: 20 seconds) equals: #done.
 	self assert: pool lostWorkers size equals: 1.
 	self waitForWorkers
@@ -226,7 +218,7 @@ DsPoolTest >> testTaskThatEndsEachWorkerStops [
 
 	| error |
 	pool start.
-	error := [ (pool submit: [ DsLibC uniqueInstance kill: DsLibC uniqueInstance processId ]) valueWithin: 30 seconds ]
+	error := [ (pool submit: [ DsSystem current kill: DsSystem current processId ]) valueWithin: 30 seconds ]
 		         on: DsError
 		         do: [ :each | each ].
 	self assert: error class equals: DsWorkersLost.
@@ -244,30 +236,14 @@ DsPoolTest >> testWorkerThatHangsIsReplaced [
 	marks := pool directory / 'marks'.
 	marks ensureCreateDirectory.
 	future := pool submit: [
-			          (marks / DsLibC uniqueInstance processId printString) ensureCreateFile.
+			          (marks / DsSystem current processId printString) ensureCreateFile.
 			          marks files size = 1 ifTrue: [ 1 hour wait ].
 			          #done ].
 	self waitUntil: [ marks files notEmpty ].
 	stopped := marks files first basename asInteger.
-	DsLibC uniqueInstance kill: stopped signal: self stopSignal.
+	DsSystem current suspend: stopped.
 	self assert: (future valueWithin: 20 seconds) equals: #done.
 	self waitUntil: [ (self isRunning: stopped) not ]
-]
-
-{ #category : 'tests' }
-DsPoolTest >> testWorkersDoNotCreateTheirSourceFiles [
-	"Two that did so at the same moment failed. Pharo 13 creates none."
-
-	| directory |
-	(SourceFile includesSelector: #ensureSourceFileCreated) ifFalse: [ ^ self skip ].
-	directory := (FileLocator temp asFileReference / ('distributed-' , UUID new asString)) ensureCreateDirectory.
-	[
-		(DsImageCopy to: directory / 'copy.image' onStart: [ ]) write.
-		self assertCollection: (directory files collect: [ :each | each basename ]) hasSameElements: {
-				'copy.image'.
-				'copy.changes'.
-				PharoFilesOpener default sourcesName asFileReference basename }.
-		directory files do: [ :each | self assert: each size > 0 ] ] ensure: [ directory ensureDeleteAll ]
 ]
 
 { #category : 'tests - end of the image' }
@@ -300,6 +276,17 @@ DsPoolTest >> testWorkersHaveCodeThatWasNeverSaved [
 		self class compile: 'answerForAWorker ^ 42' classified: 'generated'.
 		self assert: ((pool submit: #answerForAWorker with: self class new) valueWithin: 20 seconds) equals: 42 ] ensure: [
 		self class removeSelector: #answerForAWorker ]
+]
+
+{ #category : 'tests' }
+DsPoolTest >> testWorkersNeedNoSourceFiles [
+	"Several that create or write them at the same moment fail."
+
+	pool start.
+	self waitForWorkers.
+	self assertEmpty: pool lostWorkers.
+	self assertEmpty: (pool directory files select: [ :each | #( 'changes' 'sources' ) includes: each extension ]).
+	self assert: (pool submit: [ (Object >> #yourself) sourceCode includesSubstring: 'yourself' ]) value
 ]
 
 { #category : 'tests' }

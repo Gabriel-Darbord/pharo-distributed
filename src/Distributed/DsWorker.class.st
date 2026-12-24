@@ -96,7 +96,7 @@ DsWorker class >> nameForJoining [
 
 	^ '{1}-{2}-{3}' format: {
 			  (NetNameResolver localHostName copyUpTo: $.).
-			  DsLibC uniqueInstance processId.
+			  DsSystem current processId.
 			  (DsHandshake randomBytes: 3) hex }
 ]
 
@@ -192,7 +192,7 @@ DsWorker >> description [
 
 	| result |
 	result := {
-		          (#processId -> DsLibC uniqueInstance processId).
+		          (#processId -> DsSystem current processId).
 		          (#pharo -> SystemVersion current major).
 		          (#memory -> self memorySize).
 		          (#storage -> self storage fullName) } asDictionary.

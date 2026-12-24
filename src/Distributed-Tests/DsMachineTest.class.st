@@ -195,7 +195,7 @@ DsMachineTest >> testLostMachine [
 	self assertSums: (self sumsByKey collectPartitions: [ :all |
 				 (marks exists not and: [ all anySatisfy: [ :each | each key = 0 ] ]) ifTrue: [
 						 marks ensureCreateFile.
-						 DsLibC uniqueInstance kill: DsLibC uniqueInstance processId ].
+						 DsSystem current kill: DsSystem current processId ].
 				 all ]).
 	self assert: pool lostWorkers size equals: 1.
 	self assert: pool jobs last stages first losses > 0

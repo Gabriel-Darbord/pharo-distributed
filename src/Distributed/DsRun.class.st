@@ -204,7 +204,7 @@ DsRun >> newFile [
 	self ensureDirectory.
 	^ self temporary: directory / ('{1}-{2}-{3}' format: {
 				   name.
-				   DsLibC uniqueInstance processId.
+				   DsSystem current processId.
 				   self class nextFileNumber })
 ]
 

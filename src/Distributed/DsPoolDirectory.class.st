@@ -23,7 +23,7 @@ DsPoolDirectory class >> abandonedIn: aParent [
 			  (each basename beginsWith: prefix) and: [
 					  | number |
 					  number := ((each basename allButFirst: prefix size) copyUpTo: $-) asInteger.
-					  number isNotNil and: [ (DsLibC uniqueInstance isRunning: number) not ] ] ]
+					  number isNotNil and: [ (DsSystem current isRunning: number since: each creationTime) not ] ] ]
 ]
 
 { #category : 'creating' }
@@ -40,10 +40,10 @@ DsPoolDirectory class >> createIn: aParent [
 	self removeAbandonedIn: aParent.
 	directory := aParent / ('{1}{2}-{3}' format: {
 			              self prefix.
-			              DsLibC uniqueInstance processId.
+			              DsSystem current processId.
 			              (DsHandshake randomBytes: 6) hex }).
 	directory createDirectory.
-	DsLibC uniqueInstance makePrivate: directory.
+	DsSystem current makePrivate: directory.
 	^ directory
 ]
 

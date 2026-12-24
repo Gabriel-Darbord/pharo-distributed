@@ -81,7 +81,7 @@ DsFailureTest >> tearDown [
 DsFailureTest >> testKilledWorkerAfterTheExchange [
 
 	| kill |
-	kill := self firstIn: marks do: [ DsLibC uniqueInstance kill: DsLibC uniqueInstance processId ].
+	kill := self firstIn: marks do: [ DsSystem current kill: DsSystem current processId ].
 	self assertSums: ((self sums: [ :each |  ]) collect: [ :each |
 				 kill value.
 				 each ]).
@@ -92,7 +92,7 @@ DsFailureTest >> testKilledWorkerAfterTheExchange [
 DsFailureTest >> testKilledWorkerBeforeTheExchange [
 
 	| kill |
-	kill := self firstIn: marks do: [ DsLibC uniqueInstance kill: DsLibC uniqueInstance processId ].
+	kill := self firstIn: marks do: [ DsSystem current kill: DsSystem current processId ].
 	self assertSums: (self sums: [ :each | each = 500 ifTrue: [ kill value ] ]).
 	self assert: pool lostWorkers size equals: 1
 ]
@@ -125,7 +125,7 @@ DsFailureTest >> testLostFileIsMadeAgain [
 DsFailureTest >> testTaskThatEndsEachWorkerStopsTheJob [
 
 	| error |
-	error := [ (self sums: [ :each | each = 500 ifTrue: [ DsLibC uniqueInstance kill: DsLibC uniqueInstance processId ] ]) asArray ]
+	error := [ (self sums: [ :each | each = 500 ifTrue: [ DsSystem current kill: DsSystem current processId ] ]) asArray ]
 		         on: DsError
 		         do: [ :each | each ].
 	self assert: error class equals: DsWorkersLost.
