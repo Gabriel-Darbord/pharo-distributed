@@ -117,7 +117,7 @@ DsMachineTest >> tearDown [
 
 	pool ifNotNil: [ pool stop ].
 	processes do: [ :each | each kill ].
-	directory ensureDeleteAll.
+	DsSystem current insist: [ directory ensureDeleteAll ].
 	super tearDown
 ]
 
@@ -235,6 +235,39 @@ DsMachineTest >> testPoolDoesNotStartWithoutEncryption [
 				description: 'It says why' ].
 	self deny: pool isRunning.
 	self waitUntil: [ directory directories isEmpty ]
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testPortCanBeUsedAgain [
+	"At once, when workers were connected to it a moment ago."
+
+	| port |
+	port := pool joinPort.
+	self startWorkers: 1.
+	pool stop.
+	pool := DsPool new
+		        workerCount: 0;
+		        listenOn: #[ 127 0 0 1 ] port: port secret: secret;
+		        start;
+		        yourself.
+	self assert: pool joinPort equals: port
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testPortThatIsTaken [
+	"Two pools on one port would share the workers by chance."
+
+	| other |
+	other := DsPool new.
+	other
+		workerCount: 0;
+		listenOn: #[ 127 0 0 1 ] port: pool joinPort secret: secret.
+	self
+		should: [ other start ]
+		raise: DsError
+		whoseDescriptionIncludes: 'Cannot listen on port'
+		description: 'It says which port'.
+	self deny: other isRunning
 ]
 
 { #category : 'tests' }

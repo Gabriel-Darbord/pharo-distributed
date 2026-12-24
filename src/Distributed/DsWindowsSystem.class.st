@@ -100,6 +100,25 @@ DsWindowsSystem >> isAlive: process [
 	^ (self library waitFor: process milliseconds: 0) ~= 0
 ]
 
+{ #category : 'sockets' }
+DsWindowsSystem >> isFree: aPort on: anAddress [
+	"The virtual machine asks Windows to share the port. Then two pools listen on the same one, and nobody knows which of them gets a worker. So try first with a socket that does not share. Port 0 is any that is free."
+
+	| socket address |
+	aPort = 0 ifTrue: [ ^ true ].
+	address := ByteArray new: 16.
+	address
+		unsignedShortAt: 1 put: 2;
+		at: 3 put: aPort >> 8;
+		at: 4 put: (aPort bitAnd: 255);
+		replaceFrom: 5
+		to: 8
+		with: anAddress
+		startingAt: 1.
+	socket := self library newSocket.
+	^ [ (self library bind: socket to: address size: address size) = 0 ] ensure: [ self library closeSocket: socket ]
+]
+
 { #category : 'processes' }
 DsWindowsSystem >> isRunning: pid [
 	"The error 5 says that a process is there, of another user."
@@ -176,7 +195,7 @@ DsWindowsSystem >> makePrivate: aFileReference [
 { #category : 'libraries' }
 DsWindowsSystem >> openSSLAdvice [
 
-	^ 'Use a virtual machine that brings its OpenSSL, as those of pharo.org do, or install OpenSSL 3 for 64 bits, for example with: winget install ShiningLight.OpenSSL.Light'
+	^ 'Use a virtual machine that brings its OpenSSL, as those of pharo.org do, or install OpenSSL 3 for 64 bits, for example with: winget install ShiningLight.OpenSSL.Light --version 3.6.2'
 ]
 
 { #category : 'converting' }

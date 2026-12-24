@@ -56,6 +56,13 @@ DsSystem >> insist: aBlock [
 	^ aBlock value
 ]
 
+{ #category : 'sockets' }
+DsSystem >> isFree: aPort on: anAddress [
+	"Whether nobody listens there, as far as the system does not say it itself when somebody tries. The address is four bytes, and this image has made a Socket before."
+
+	^ true
+]
+
 { #category : 'processes' }
 DsSystem >> isRunning: pid [
 

@@ -68,9 +68,10 @@ DsListener >> addressOf: aSocket [
 DsListener >> listenOn: aByteArray port: anInteger [
 
 	socket := Socket newTCP.
-	socket
-		setOption: 'SO_REUSEADDR' value: 1;
-		listenOn: anInteger backlogSize: 64 interface: aByteArray.
+	(DsSystem current isFree: anInteger on: aByteArray) ifTrue: [
+			socket
+				setOption: 'SO_REUSEADDR' value: 1;
+				listenOn: anInteger backlogSize: 64 interface: aByteArray ].
 	socket isValid & socket localPort isZero not ifFalse: [
 			socket closeAndDestroy.
 			DsError signal: ('Cannot listen on port {1}' format: { anInteger }) ].
