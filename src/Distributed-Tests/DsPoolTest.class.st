@@ -15,12 +15,18 @@ Class {
 
 { #category : 'helpers' }
 DsPoolTest class >> driveIn: aDirectory [
-	"Run a pool whose workers are busy, say who they are, and wait to be killed."
+	"Run a pool whose workers are busy, each with a file open in the directory of the pool. Say who they are, and wait to be killed."
 
-	| pool temporary |
+	| pool temporary open |
 	pool := DsPool workers: 2.
-	2 timesRepeat: [ pool submit: [ 1 hour wait ] ].
-	[ pool workers size = 2 and: [ pool workers allSatisfy: [ :each | each state = #busy ] ] ] whileFalse: [ 10 milliSeconds wait ].
+	open := (1 to: 2) collect: [ :each | pool directory / ('open-' , each printString) ].
+	open do: [ :file |
+			pool submit: [
+					| stream |
+					stream := file binaryWriteStream.
+					1 hour wait.
+					stream close ] ].
+	[ open allSatisfy: [ :each | each exists ] ] whileFalse: [ 10 milliSeconds wait ].
 	aDirectory / 'where' writeStreamDo: [ :stream | stream nextPutAll: pool directory fullName ].
 	temporary := aDirectory / 'pids.new'.
 	temporary writeStreamDo: [ :stream | pool workers do: [ :each | stream print: each process pid ] separatedBy: [ stream lf ] ].
@@ -190,6 +196,18 @@ DsPoolTest >> testStopLeavesNothing [
 	self waitUntil: [ pids noneSatisfy: [ :each | self isRunning: each ] ].
 	self deny: directory exists.
 	self deny: (DsPool running includes: pool)
+]
+
+{ #category : 'tests' }
+DsPoolTest >> testStopWithAFileOpenInThisImage [
+	"As when a process still reads a result."
+
+	| stream |
+	pool start.
+	stream := (pool directory / 'open') binaryWriteStream.
+	[
+		pool stop.
+		self deny: pool directory exists ] ensure: [ stream close ]
 ]
 
 { #category : 'tests - network' }

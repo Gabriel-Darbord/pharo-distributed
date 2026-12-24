@@ -1138,7 +1138,7 @@ DsPool >> stop [
 	self failAll: 'The pool was stopped'.
 	workers := OrderedCollection new.
 	launcher close.
-	DsSystem current insist: [ directory ensureDeleteAll ]
+	DsSystem current removeWithOpenFiles: directory
 ]
 
 { #category : 'private' }

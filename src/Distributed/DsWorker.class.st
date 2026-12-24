@@ -74,7 +74,7 @@ DsWorker class >> join: aHost port: aPort secret: aSecret in: aDirectory dataPor
 				 (#dataPort -> anInteger).
 				 (#dataSecret -> aSecret).
 				 (#dataEncrypts -> aBoolean).
-				 (#patience -> 60) } asDictionary) run ] ensure: [ DsSystem current insist: [ storage ensureDeleteAll ] ]
+				 (#patience -> 60) } asDictionary) run ] ensure: [ DsSystem current removeWithOpenFiles: storage ]
 ]
 
 { #category : 'starting' }
@@ -275,9 +275,17 @@ DsWorker >> keptMemory: bytesOrNil [
 { #category : 'private - pool' }
 DsWorker >> leave [
 
-	taskProcess ifNotNil: [ taskProcess suspend ].
+	self leaveTask.
 	fetcher ifNotNil: [ fetcher close ].
 	dataServer ifNotNil: [ dataServer stop ]
+]
+
+{ #category : 'private - tasks' }
+DsWorker >> leaveTask [
+	"I end, and nobody waits for the task any more, nor for an error in a process that it started. Its own blocks for the end do not run: they could take any time."
+
+	current := nil.
+	taskProcess ifNotNil: [ :process | DsRun suspend: process ]
 ]
 
 { #category : 'accessing' }
@@ -341,9 +349,9 @@ DsWorker >> poolHasEnded [
 DsWorker >> poolIsGone [
 	"The connection has ended. When nobody listens any more the image of the pool has ended without cleaning up, and I do it."
 
-	taskProcess ifNotNil: [ taskProcess suspend ].
+	self leaveTask.
 	self poolHasEnded ifFalse: [ ^ self ].
-	(DsSystem current groupOf: self storage) endOthers ifTrue: [ DsSystem current insist: [ self storage ensureDeleteAll ] ]
+	(DsSystem current groupOf: self storage) endOthers ifTrue: [ DsSystem current removeWithOpenFiles: self storage ]
 ]
 
 { #category : 'private - pool' }

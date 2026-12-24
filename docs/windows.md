@@ -38,7 +38,8 @@ again for three seconds. Then it signals the error of the file, or, for a file o
 its own that nobody needs, leaves it and tries again later.
 
 So close the streams that you open in a task. On the other systems an open file can
-be deleted, and the mistake is not seen.
+be deleted, and the mistake is not seen. When a pool or a worker ends, it closes the
+files that are still open in its own directory, and removes them.
 
 ## Several machines
 

@@ -288,6 +288,24 @@ DsMachineTest >> testSavedOfOtherMachines [
 ]
 
 { #category : 'tests' }
+DsMachineTest >> testStopWhileATaskHasAFileOpen [
+	"The worker removes what it wrote, also what the task was still writing."
+
+	| file |
+	self startWorkers: 1.
+	file := pool workers anyOne storage asFileReference / 'open'.
+	pool submit: [
+			| stream |
+			stream := file binaryWriteStream.
+			1 hour wait.
+			stream close ].
+	self waitUntil: [ file exists ].
+	pool stop.
+	self waitUntil: [ processes noneSatisfy: [ :each | each isRunning ] ].
+	self deny: file parent exists
+]
+
+{ #category : 'tests' }
 DsMachineTest >> testUnprotectedOnBothSides [
 	"For who asks for it by name."
 

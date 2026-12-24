@@ -70,6 +70,18 @@ DsRun class >> reset [
 ]
 
 { #category : 'operations' }
+DsRun class >> suspend: aProcess [
+	"Stop a process that runs a task for good, without the end that it would have, but not while it opens a file: see #terminate:. A file of Hadoop may take long to open, and is not on this machine: so wait for a second at most."
+
+	| isDone |
+	isDone := Semaphore new.
+	[
+		self opening critical: [ aProcess suspend ].
+		isDone signal ] forkNamed: 'Stopping a task'.
+	(isDone waitTimeoutMilliseconds: 1000) ifTrue: [ aProcess suspend ]
+]
+
+{ #category : 'operations' }
 DsRun class >> terminate: aProcess [
 	"End a process that runs a task, but not while it opens a file."
 

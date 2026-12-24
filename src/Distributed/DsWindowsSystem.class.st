@@ -39,6 +39,15 @@ DsWindowsSystem >> checkImageIn: aDirectory [
 							 limit }) ]
 ]
 
+{ #category : 'private' }
+DsWindowsSystem >> closeFilesIn: aDirectory [
+	"Those of this image. The memory of the image is the only list of them: a task opens files with any message it likes."
+
+	| beginning |
+	beginning := aDirectory asAbsolute canonicalize fullName , '\'.
+	BinaryFileStream allInstances do: [ :each | (each closed not and: [ each name beginsWith: beginning ]) ifTrue: [ each close ] ]
+]
+
 { #category : 'processes' }
 DsWindowsSystem >> commandOf: pid [
 
@@ -102,21 +111,14 @@ DsWindowsSystem >> isAlive: process [
 
 { #category : 'sockets' }
 DsWindowsSystem >> isFree: aPort on: anAddress [
-	"The virtual machine asks Windows to share the port. Then two pools listen on the same one, and nobody knows which of them gets a worker. So try first with a socket that does not share. Port 0 is any that is free."
+	"The virtual machine asks Windows to share the port. Then two pools listen on the same one, and nobody knows which of them gets a worker. Also when one of them listens on all addresses, 0.0.0.0, Windows refuses nothing. So look first who listens. Port 0 is any that is free."
 
-	| socket address |
+	| all |
 	aPort = 0 ifTrue: [ ^ true ].
-	address := ByteArray new: 16.
-	address
-		unsignedShortAt: 1 put: 2;
-		at: 3 put: aPort >> 8;
-		at: 4 put: (aPort bitAnd: 255);
-		replaceFrom: 5
-		to: 8
-		with: anAddress
-		startingAt: 1.
-	socket := self library newSocket.
-	^ [ (self library bind: socket to: address size: address size) = 0 ] ensure: [ self library closeSocket: socket ]
+	all := #[ 0 0 0 0 ].
+	self listenersDo: [ :address :port |
+		(port = aPort and: [ address = anAddress or: [ address = all or: [ anAddress = all ] ] ]) ifTrue: [ ^ false ] ].
+	^ true
 ]
 
 { #category : 'processes' }
@@ -180,6 +182,34 @@ DsWindowsSystem >> libraryFilesOf: aName version: aString [
 	^ directories collect: [ :each | (each / name) fullName ]
 ]
 
+{ #category : 'private' }
+DsWindowsSystem >> listenerTable [
+	"It may grow between two questions: so ask until it fits."
+
+	| size table code tooSmall |
+	tooSmall := 122.
+	size := ByteArray new: 4.
+	table := ByteArray new: 4.
+	[
+		size unsignedLongAt: 1 put: table size.
+		code := self library listenersInto: table size: size.
+		code = tooSmall ] whileTrue: [ table := ByteArray new: (size unsignedLongAt: 1) + 240 ].
+	code = 0 ifFalse: [ DsError signal: ('Cannot ask who listens on this machine: error {1} of Windows' format: { code }) ].
+	^ table
+]
+
+{ #category : 'private' }
+DsWindowsSystem >> listenersDo: aBlock [
+	"Give the address, four bytes, and the port of each socket on this machine that waits for connections over IPv4. The table begins with their number, in 4 bytes. Then each has 24 bytes: its state, its address, its port, two that mean nothing here, and its process."
+
+	| table |
+	table := self listenerTable.
+	1 to: (table unsignedLongAt: 1) do: [ :index |
+			| row |
+			row := index * 24 - 20.
+			aBlock value: (table copyFrom: row + 5 to: row + 8) value: (table at: row + 9) * 256 + (table at: row + 10) ]
+]
+
 { #category : 'files' }
 DsWindowsSystem >> makePrivate: aFileReference [
 	"The rules of the directory above do not count any more. What is made in this one gets its rules."
@@ -229,6 +259,15 @@ DsWindowsSystem >> randomBytes: count [
 	bytes := ByteArray new: count.
 	(self library randomBytes: bytes count: count) = 0 ifFalse: [ DsError signal: 'Windows gives no random bytes' ].
 	^ bytes
+]
+
+{ #category : 'files' }
+DsWindowsSystem >> removeWithOpenFiles: aDirectory [
+	"Nobody can remove a file that this image itself has open. A process that still runs may open one more: so close them again before each attempt."
+
+	self insist: [
+			self closeFilesIn: aDirectory.
+			aDirectory ensureDeleteAll ]
 ]
 
 { #category : 'processes' }

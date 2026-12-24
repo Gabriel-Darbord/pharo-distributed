@@ -117,6 +117,23 @@ DsWindowsSystemTest >> testPathTooLongForAnImage [
 ]
 
 { #category : 'tests' }
+DsWindowsSystemTest >> testPortTakenOnAnotherAddress [
+	"Windows would let both listen when one of them does so on all addresses. The one with the single address would then get the connections to it."
+
+	| all one another |
+	all := #[ 0 0 0 0 ].
+	one := #[ 127 0 0 1 ].
+	another := #[ 127 0 0 2 ].
+	{
+		(all -> one).
+		(one -> all).
+		(all -> all).
+		(one -> one) } do: [ :each |
+		self withListenerOn: each key do: [ :port | self deny: (system isFree: port on: each value) description: each printString ] ].
+	self withListenerOn: one do: [ :port | self assert: (system isFree: port on: another) ]
+]
+
+{ #category : 'tests' }
 DsWindowsSystemTest >> testWorkerEndsTheOneThatHangs [
 	"Nobody could remove the files that it has open."
 
@@ -144,4 +161,15 @@ DsWindowsSystemTest >> withKilledPoolSuspending: aBlock do: anotherBlock [
 		anotherBlock value: pids value: poolDirectory ] ensure: [
 			driver kill.
 			self waitUntil: [ driver isRunning not ] ]
+]
+
+{ #category : 'helpers' }
+DsWindowsSystemTest >> withListenerOn: anAddress do: aBlock [
+	"Give the block a port where somebody listens on this address."
+
+	| socket |
+	socket := Socket newTCP.
+	^ [
+		  socket listenOn: 0 backlogSize: 1 interface: anAddress.
+		  aBlock value: socket localPort ] ensure: [ socket closeAndDestroy: 0 ]
 ]

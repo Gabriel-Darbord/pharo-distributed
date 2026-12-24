@@ -89,7 +89,8 @@ The address is one of this machine. `'0.0.0.0'` is all of them. Only IPv4
 addresses work. `workerCount: 0` is allowed: then all the workers are on other
 machines.
 
-When another program has the port already, the pool does not start. On Windows, the
+When another program has the port already, the pool does not start. On Windows this is
+also so when only one of the two listens on all addresses. There, the
 [firewall](windows.md) must let Pharo listen.
 
 The pool and each worker on its machine also open a free port, where the workers of

@@ -216,6 +216,11 @@ A task may be cancelled at any moment, also while it opens a file. Then nobody w
 the stream, and nobody could close the file: on Windows its directory would stay. So
 `DsRun class>>terminate:` waits until the file is open. The end of the task closes it.
 
+A worker that ends while its task runs stops the task and does not wait for its end. So the
+task closes nothing. On Windows the worker therefore closes all files that its own image
+has open in the directory, before it removes it: `DsSystem>>removeWithOpenFiles:`. A pool
+that stops does the same.
+
 A partition must give the same elements when it is computed again, or the job can
 mix two versions of it. A block that asks for a random number or for the time
 does not promise that. Neither does a file that changes while the job runs.

@@ -11,23 +11,10 @@ Class {
 	#tag : 'System'
 }
 
-{ #category : 'sockets' }
-DsWindowsLibrary >> bind: socket to: address size: size [
-	"Answer 0 when nobody else has the port."
-
-	^ self ffiCall: #( int bind #( void #* socket #, void #* address #, int size ) ) library: 'ws2_32.dll'
-]
-
 { #category : 'handles' }
 DsWindowsLibrary >> closeHandle: handle [
 
 	^ self ffiCall: #( int CloseHandle #( void * handle ) )
-]
-
-{ #category : 'sockets' }
-DsWindowsLibrary >> closeSocket: socket [
-
-	^ self ffiCall: #( int closesocket #( void #* socket ) ) library: 'ws2_32.dll'
 ]
 
 { #category : 'files' }
@@ -133,6 +120,15 @@ DsWindowsLibrary >> lastError [
 	^ self ffiCall: #( uint32 GetLastError #( ) )
 ]
 
+{ #category : 'sockets' }
+DsWindowsLibrary >> listenersInto: table size: size [
+	"Those for TCP over IPv4: 2 is the family, and 3 the kind of table. Answer 122 when the table needs more bytes, and write there how many. The 0 before says that no order is wanted."
+
+	^ self
+		  ffiCall: #( uint32 GetExtendedTcpTable #( void #* table #, void #* size #, int 0 #, uint32 2 #, uint32 3 #, uint32 0 ) )
+		  library: 'iphlpapi.dll'
+]
+
 { #category : 'libraries' }
 DsWindowsLibrary >> loadLibrary: path flags: flags [
 
@@ -143,13 +139,6 @@ DsWindowsLibrary >> loadLibrary: path flags: flags [
 DsWindowsLibrary >> memoryOf: process into: counters size: size [
 
 	^ self ffiCall: #( int K32GetProcessMemoryInfo #( void * process , void * counters , uint32 size ) )
-]
-
-{ #category : 'sockets' }
-DsWindowsLibrary >> newSocket [
-	"For TCP. It fails before this image has made its first Socket, which starts the library."
-
-	^ self ffiCall: #( void #* socket #( int 2 #, int 1 #, int 6 ) ) library: 'ws2_32.dll'
 ]
 
 { #category : 'processes' }

@@ -58,7 +58,7 @@ DsSystem >> insist: aBlock [
 
 { #category : 'sockets' }
 DsSystem >> isFree: aPort on: anAddress [
-	"Whether nobody listens there, as far as the system does not say it itself when somebody tries. The address is four bytes, and this image has made a Socket before."
+	"Whether nobody listens there, as far as the system does not say it itself when somebody tries. The address is four bytes."
 
 	^ true
 ]
@@ -123,6 +123,13 @@ DsSystem >> randomBytes: count [
 	"Bytes that nobody can guess."
 
 	^ self subclassResponsibility
+]
+
+{ #category : 'files' }
+DsSystem >> removeWithOpenFiles: aDirectory [
+	"Remove a directory where processes of this image that nobody needs any more may have files open."
+
+	aDirectory ensureDeleteAll
 ]
 
 { #category : 'processes' }

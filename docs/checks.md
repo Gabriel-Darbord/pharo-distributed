@@ -76,8 +76,9 @@ DsKillCheck new killImages: 5
 ```
 
 The first one kills a worker at a random moment of a job, again and again. The
-second one kills the image that runs the job. Both look at the results, at the
-processes and at the files that are left. They run on Windows too.
+second one kills the image that runs the job, while its workers write and read files.
+Both look at the processes and at the files that are left, and the first one also at
+the results. They run on Windows too.
 
 ```smalltalk
 (DsRoundsKillCheck on: '/tmp/rounds') killInRuns: 100

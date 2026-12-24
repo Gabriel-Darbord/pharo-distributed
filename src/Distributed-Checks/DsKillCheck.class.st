@@ -44,7 +44,7 @@ DsKillCheck >> driveIn: aDirectory [
 						print: each;
 						lf ] ].
 	(aDirectory / 'ready') ensureCreateFile.
-	[ (self resultIn: pool) asArray ] repeat
+	[ self exchangeIn: pool ] repeat
 ]
 
 { #category : 'jobs' }
@@ -52,6 +52,15 @@ DsKillCheck >> elements [
 	"Enough of them for a job of some tenths of a second."
 
 	^ 1 to: 12000000
+]
+
+{ #category : 'jobs' }
+DsKillCheck >> exchangeIn: aPool [
+	"Each element has a key of its own. So the workers write or read files nearly all the time, and a kill finds some open."
+
+	^ (((aPool partition: (1 to: 4000000) into: workerCount * 2) collect: [ :each | each * 7919 \\ 4000037 -> each ]) reduceByKey: [
+		   :a
+		   :b | a + b ]) size
 ]
 
 { #category : 'jobs' }
