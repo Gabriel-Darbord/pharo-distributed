@@ -26,6 +26,8 @@ pool := DsPool new
 
 - `memoryLimit:` is the memory of one worker in bytes, with the copy of your
   image that it holds.
+- `keptMemory:` is how much of it each worker may use for
+  [kept results](keeping.md).
 - `storageIn:` chooses the directory for the files of the workers. By default it
   is that of the system for temporary files. On some machines that one is small
   or in memory.

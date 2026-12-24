@@ -69,9 +69,9 @@ Without a sort, `first:` answers some elements, not always the same.
 
 ## What to know
 
-- **Each result computes from the beginning.** Nothing is kept from one result
-  to the next. To use a result twice, write it to files, or get it with
-  `asArray` when it is small.
+- **Each result computes from the beginning**, unless you ask for something else.
+  When several results need the same collection, send `keep` to it:
+  [Keeping a result](keeping.md) says when that is worth it.
 - **A block may run more than once for the same element.** This happens when a
   worker is lost, or when a task is late and a second worker tries it too. The
   result counts once. A block that writes to a database or sends a message does
@@ -91,8 +91,56 @@ Without a sort, `first:` answers some elements, not always the same.
   and arrays of them can be keys. To use objects of your own class, define
   `distributedHash` in it: a number that is the same in all images for equal
   objects. `hash` is often not the same in two images.
-- **There is no message to change the number of partitions.** Say it at the
-  source, or for the whole pool with `partitionCount:`.
+
+## The partitions
+
+A partition is what one task computes. By default there are three for each worker,
+or the number that `partitionCount:` gives to the pool. A file has more when it is
+large. You can choose others:
+
+| Message | Partitions |
+| --- | --- |
+| `inPartitions: 100` | this many |
+| `partitionedByKey` | the pairs with the same key are together |
+| `partitionedByKey: 100` | the same, in this many partitions |
+| `partitionedByKey: aBlock into: 100` | the block gets the key and answers a whole number. Its rest by 100 says the partition |
+| `partitionedBy: aBlock into: 100` | the block gets the whole element. For elements that are no pairs |
+
+**When to change their number.** Fewer partitions, when a `select:` has left little
+in each: neighbours are put together, and nothing moves to another worker. More
+partitions, when a task has too much to do. Then the elements move. They are spread
+one after the other when their order is always the same, and otherwise by the
+element itself: equal elements stay together, and their class must understand
+`distributedHash`.
+
+**When to cut by key.** An operation on keys needs all pairs of a key in one place.
+When they are there already, it moves nothing:
+
+```smalltalk
+links := (pool csv: 'links.csv') collect: [ :row | row first -> row second ].
+targets := links groupByKey keep.
+ranks := targets collectValues: [ :each | 1.0 ].
+(targets join: ranks) plan
+```
+
+- `reduceByKey:`, `injectByKey:into:combine:`, `groupByKey` and the joins give
+  collections that are cut by key. So does `partitionedByKey`.
+- `select:`, `reject:`, `collectValues:`, `keep` and `saved` leave the cut as it is.
+  `collect:` and `flatCollect:` lose it, because they can change the keys: use
+  `collectValues:` when the keys stay.
+- A join of two collections that are cut in the same way, in as many partitions,
+  reads both where they are. When only one of them is cut, only the other one
+  moves.
+- Two cuts with a block are the same when both got the same block object. The block
+  must answer the same number for equal keys each time.
+
+`plan` says "nothing moves", or "with partitions that are cut in the same way", when
+no exchange is needed.
+
+One key with most of the values stays in one partition, whatever you choose. The
+report of the job shows such a partition as [skewed](jobs.md).
+
+## The plan
 
 `plan` answers a text that says how a collection would be computed, without
 computing it.

@@ -36,6 +36,33 @@ uv run checks/spark_chains.py /tmp/chains.jsonl 500
 DsPool workers: 4 do: [ :pool | (DsSparkChains on: '/tmp/chains.jsonl' in: pool) report ]
 ```
 
+The same chains must give the same answers when some of their collections are kept,
+saved, or cut in other partitions, at random, with little memory:
+
+```smalltalk
+pool := DsPool new workerCount: 4; keptMemory: 20000; start; yourself.
+(DsKeptChains on: '/tmp/chains.jsonl' in: pool) seed: 7; report.
+pool stop
+```
+
+**Programs in rounds, against Spark.** The script fetches two public data sets, a graph
+with 1.2 million links and 581 012 measured pieces of forest. Then Spark computes a page
+rank, a k-means and a logistic regression with them, 20 rounds each. The script says
+where the data come from and checks that they are the expected ones:
+
+```sh
+uv run checks/spark_rounds.py /tmp/rounds
+```
+
+```smalltalk
+(DsRoundsReport on: '/tmp/rounds') report
+```
+
+The page rank counts with whole numbers, so its answer must be equal to the last digit.
+For the two others, each number may differ from that of Spark by one part in a thousand
+million, because a sum of floats depends on the order of its parts. The report also has
+the times with and without kept data.
+
 ## Workers that die
 
 ```smalltalk
@@ -46,6 +73,14 @@ DsKillCheck new killImages: 5
 The first one kills a worker at a random moment of a job, again and again. The
 second one kills the image that runs the job. Both look at the results, at the
 processes and at the files that are left.
+
+```smalltalk
+(DsRoundsKillCheck on: '/tmp/rounds') killInRuns: 100
+```
+
+This one kills workers during the page rank above, a hundred times over, with too little
+memory for what it keeps. It takes about an hour. Each run has a number, which decides
+when a worker dies and which one, so that a run can be done again.
 
 ## Speed and memory
 

@@ -10,8 +10,9 @@ secret can send it some.**
 
 What is protected:
 
-- **All that goes between two machines is encrypted**: tasks, results, code, and
-  the data that workers exchange. It is TLS 1.3 with the cipher
+- **All that goes between two machines is encrypted**: tasks, results, code, the
+  data that workers exchange, and the [kept partitions](keeping.md) that one worker
+  reads from another. It is TLS 1.3 with the cipher
   `TLS_AES_256_GCM_SHA384`, and nothing older or weaker is accepted.
 - **Both sides prove who they are**, before either of them reads an object from
   the other. They need only the secret that they share. The secret itself is
@@ -33,9 +34,12 @@ What is not protected:
   secrets on their own computer, without asking the pool again. Each try is made
   slow, but use `DsHandshake newSecret`, which nobody can guess.
 - Who sees the network still sees which machines talk, when, and how much.
-- The files of the workers are not encrypted on the disk.
-- Between processes of one machine nothing is encrypted. They prove that they
-  know a secret, and listen on `127.0.0.1` only.
+- The files of the workers are not encrypted on the disk. Only the user who runs the
+  worker can read them.
+- A pool that has workers on its own machine only encrypts nothing. Its workers prove
+  that they know a secret, which the pool makes for itself. They listen on
+  `127.0.0.1` only.
+- Anybody who reaches the port can open many connections, to keep the pool busy.
 - A task can do on the machine of a worker whatever the user of that worker can.
 
 So give the workers a user with few rights, and let only the machines that need it
@@ -83,6 +87,10 @@ pool waitForWorkers: 4 within: 1 minute
 The address is one of this machine. `'0.0.0.0'` is all of them. Only IPv4
 addresses work. `workerCount: 0` is allowed: then all the workers are on other
 machines.
+
+The pool and each worker on its machine also open a free port, where the workers of
+the other machines read their files. These ports are protected in the same way, and
+the other machines must reach them.
 
 Make the file with the secret readable for you only, and copy it to the other
 machines with `scp`, for example.

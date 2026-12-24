@@ -49,9 +49,52 @@ stage each read their part of all these files.
   the bounds of the partitions. Each task of the next stage merges what the runs
   hold between two bounds.
 
+A task combines values in a `DsKeyTable`: one search for each record, and the pairs
+stay in the order in which they came. Combining does not pay when nearly every key
+is new. A task sees that after its first records, and writes the next ones as they
+are. It looks again after some time, each time a longer one.
+
 The files are on the disk of the worker that wrote them. A worker of the same
 machine reads them directly. For others, a `DsDataServer` in each worker sends
 them.
+
+### Partitions that are cut already
+
+A node knows its `DsCut`: by which rule its elements were spread, and in how many
+partitions. An exchange that asks for the cut that is there already becomes a step
+of the same task. A join of two collections with the same cut is one task for each
+partition, which reads both sides (`DsAlignedJoinReader`). So a task can have
+branches: each side of the join is a chain of steps of its own, which may begin from
+a file, a kept partition or an exchange.
+
+## Kept partitions
+
+`keep` puts a `DsKeepStep` in the chain. It writes the elements that go through it in
+chunks, as bytes, and lets them go on to the next step. They are bytes for three
+reasons: their size is known, another worker or a file can take them as they are,
+and a task that changes an object does not change what is kept.
+
+- **In the worker**, `DsKeptStore` holds the chunks and counts them against the
+  limit. It puts away what was not used for the longest time, but never for another
+  partition of the same collection. A partition that is not complete was never
+  there.
+- **In the pool**, `DsKept` knows which partitions there are, and where. The workers
+  tell it with each result. It is told about losses in the same way: a task that does
+  not find a partition says so, and the job goes on without it.
+- **When a job starts**, a partition that is there replaces all the steps before it.
+  An exchange that nobody needs any more is not run. When a partition is lost while
+  the job runs, the job goes back to the steps, for this partition only.
+- **`DsPlacement`** gives a task to the worker that has its data. It waits for that
+  worker for one second. Then any worker takes the task, and reads the data through
+  the `DsDataServer` of the first.
+
+The number of a `DsKept` says which content is meant. New code gives a new number, so
+that no worker can answer with what the old code made.
+
+`saved` is not a step. It is a job that writes the partitions to files in the
+directory of the pool, and a new node that reads these files and knows no node before
+it. That is what ends the history. What was refused: to save by itself after so many
+rounds. It would write large files at a moment that nobody chose.
 
 ## More data than memory
 

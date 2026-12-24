@@ -49,9 +49,11 @@ back then costs more than the work itself.
 
 - **Much computing for each element:** the pool is faster, nearly by the number
   of workers.
-- **Much data that changes worker**, as in a sort or a join: about as fast as a
-  plain loop with four workers, and slower with one or two. The pool is still
-  useful when the data does not fit in the memory of one image.
+- **Much data that changes worker**, as in a sort or a join: faster than a
+  plain loop with four workers, and slower with one. The pool is also useful when the
+  data does not fit in the memory of one image.
+- **The same data again and again**, as in a page rank or a clustering: ask the
+  workers to [keep them](docs/keeping.md).
 - **Little work or a large answer:** the pool is much slower.
 
 [Measurements](docs/measurements.md) has the figures, the losing cases too.
@@ -63,8 +65,6 @@ back then costs more than the work itself.
   who knows it can run any code. Read [Several machines](docs/machines.md) first.
 - It does not talk to YARN, and not to a Spark cluster. It reads and writes
   HDFS, and runs Pharo code [with Hadoop Streaming](docs/hadoop.md).
-- It keeps no result in memory between two jobs: each job computes from the
-  beginning.
 - It does not run on Windows.
 
 ## Another library may be better
@@ -78,10 +78,25 @@ exchange between them.
 [TaskIt](https://github.com/pharo-contributions/taskit) is for processes inside
 of one image, which use one core together.
 
+Other works with the same aim, as they were in December 2026:
+
+- [Port and Spa](https://gitlab.soft.vub.ac.be/Marra/spa) came out of research on
+  how to debug such programs. They have collections like those of Spark, and run on
+  YARN. They were made for Pharo 8, and do not load in Pharo 14.
+- [Teamtalk](https://github.com/quentinplessis/Teamtalk) gives tasks to images
+  through a server of its own. Its last change is of 2018, and it does not load in
+  Pharo 14.
+- John B. Thiel [announced](https://lists.squeakfoundation.org/archives/list/squeak-dev@lists.squeakfoundation.org/message/E55U75JJOOYZCA2OEEK3CPNCR3TN4HNK/)
+  a new Smalltalk system in June 2026, in which the processes of one image use all
+  cores and share its memory. There is nothing to download yet. It is not Pharo, and
+  its author says that it will probably not be free.
+
 ## Documentation
 
 - [Collections](docs/collections.md): sources, operations, results, and what to
   know about them
+- [Keeping a result](docs/keeping.md): when it is faster to keep partitions in
+  the workers, and when it is not
 - [Pools and tasks](docs/tasks.md): single tasks, what can be sent, memory and
   time limits, lost workers
 - [Several machines](docs/machines.md): how workers join, what is protected,
