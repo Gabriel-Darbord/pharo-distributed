@@ -83,7 +83,7 @@ DsUnixSystem >> randomBytes: count [
 ]
 
 { #category : 'processes' }
-DsUnixSystem >> start: words image: anImageFile log: aLogFile [
+DsUnixSystem >> start: words image: anImageFile log: aLogFile group: aGroup [
 
 	| output |
 	DsLibC uniqueInstance keepOpenFilesFromChildren.

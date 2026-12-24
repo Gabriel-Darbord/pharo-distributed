@@ -15,15 +15,8 @@ Class {
 
 { #category : 'cleaning' }
 DsPoolDirectory class >> abandonedIn: aParent [
-	"The directories whose process has ended."
 
-	| prefix |
-	prefix := self prefix.
-	^ aParent directories select: [ :each |
-			  (each basename beginsWith: prefix) and: [
-					  | number |
-					  number := ((each basename allButFirst: prefix size) copyUpTo: $-) asInteger.
-					  number isNotNil and: [ (DsSystem current isRunning: number since: each creationTime) not ] ] ]
+	^ aParent directories select: [ :each | self isAbandoned: each ]
 ]
 
 { #category : 'creating' }
@@ -47,6 +40,22 @@ DsPoolDirectory class >> createIn: aParent [
 	^ directory
 ]
 
+{ #category : 'testing' }
+DsPoolDirectory class >> isAbandoned: aDirectory [
+	"Whether it is one of mine on this machine, and the process that made it has ended. One that somebody else removes at this moment is abandoned too."
+
+	| basename prefix |
+	basename := aDirectory basename.
+	prefix := self prefix.
+	^ (basename beginsWith: prefix) and: [
+			  | number |
+			  number := ((basename allButFirst: prefix size) copyUpTo: $-) asInteger.
+			  number isNotNil and: [
+					  [ (DsSystem current isRunning: number since: aDirectory creationTime) not ]
+						  on: FileDoesNotExistException
+						  do: [ :error | true ] ] ]
+]
+
 { #category : 'accessing' }
 DsPoolDirectory class >> prefix [
 	"With the name of the machine: a directory may be shared by several, and a number of a process says nothing about those of another machine."
@@ -58,7 +67,9 @@ DsPoolDirectory class >> prefix [
 DsPoolDirectory class >> removeAbandonedIn: aParent [
 
 	(self abandonedIn: aParent) do: [ :each |
-			[ each ensureDeleteAll ]
+			[
+				(DsSystem current groupOf: each) endAbandoned.
+				each ensureDeleteAll ]
 				on: Error
 				do: [ :error | "It is of another user, who will remove it" ] ]
 ]

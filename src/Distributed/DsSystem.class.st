@@ -36,6 +36,20 @@ DsSystem >> commandOf: pid [
 ]
 
 { #category : 'processes' }
+DsSystem >> groupOf: aDirectory [
+	"The processes on this machine of the pool that has this directory."
+
+	^ DsProcessGroup directory: aDirectory
+]
+
+{ #category : 'files' }
+DsSystem >> insist: aBlock [
+	"Delete or rename files that another process may have open. Answer what the block answers."
+
+	^ aBlock value
+]
+
+{ #category : 'processes' }
 DsSystem >> isRunning: pid [
 
 	^ self subclassResponsibility
@@ -98,7 +112,7 @@ DsSystem >> randomBytes: count [
 ]
 
 { #category : 'processes' }
-DsSystem >> start: words image: anImageFile log: aLogFile [
+DsSystem >> start: words image: anImageFile log: aLogFile group: aGroupOrNil [
 	"Start a process without a window that does not end with this one, and answer its DsProcess. The words are its program and its arguments, among them the path of the image. It gets no open file and no socket of this process: a child that kept a socket would keep the connection open after this process has closed it, or has died."
 
 	^ self subclassResponsibility

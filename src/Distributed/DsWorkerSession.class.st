@@ -11,9 +11,9 @@ Class {
 
 { #category : 'accessing' }
 DsWorkerSession class >> handlersOfTheCopiedImage [
-	"What a worker must not start again: the command line is not for it, it has no display, and the servers, the change log and the clipboard are those of the image that was copied. Pharo 13 registers BasicCommandLineHandler, later versions commandLineHandler."
+	"What a worker must not start again: the command line is not for it, it has no display, and the servers, the change log, the files of the sources and the clipboard are those of the image that was copied. Pharo 13 registers BasicCommandLineHandler and SourceFileArray, later versions commandLineHandler."
 
-	^ #( commandLineHandler BasicCommandLineHandler EventManager UIManager AbstractWorldRenderer OSWindowDriver Clipboard OmStoreFactory
+	^ #( commandLineHandler BasicCommandLineHandler SourceFileArray EventManager UIManager AbstractWorldRenderer OSWindowDriver Clipboard OmStoreFactory
 	     ZnServer MCGitBasedNetworkRepository MCGitHubRepository )
 ]
 
@@ -34,7 +34,7 @@ DsWorkerSession >> runStartup: isImageStarting [
 
 { #category : 'startup - shutdown' }
 DsWorkerSession >> start: aSessionHandler isImageStarting: isImageStarting [
-	"A notice is no error, and nobody is there to read it. Pharo 13 shows one when it does not find the file of its sources, which a worker does not need."
+	"A notice is no error, and nobody is there to read it."
 
 	[ aSessionHandler startup: isImageStarting ]
 		on: Notification

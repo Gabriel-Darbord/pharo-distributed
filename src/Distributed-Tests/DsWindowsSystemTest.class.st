@@ -1,0 +1,145 @@
+"
+I test what only Windows does in its own way: a number of a process that is given again soon, files that nobody can delete while they are open, and the job object that knows the workers of a pool. On another system there is nothing of this to test, and I have no tests there.
+"
+Class {
+	#name : 'DsWindowsSystemTest',
+	#superclass : 'DsSystemTest',
+	#category : 'Distributed-Tests-System',
+	#package : 'Distributed-Tests',
+	#tag : 'System'
+}
+
+{ #category : 'testing' }
+DsWindowsSystemTest class >> isAbstract [
+	"Then the test runner leaves me out."
+
+	^ (DsSystem current isKindOf: DsWindowsSystem) not
+]
+
+{ #category : 'testing' }
+DsWindowsSystemTest class >> shouldInheritSelectors [
+
+	^ false
+]
+
+{ #category : 'tests' }
+DsWindowsSystemTest >> testInsistWaitsForAnOpenFile [
+
+	| file stream |
+	file := directory / 'open'.
+	file writeStreamDo: [ :each | each nextPutAll: 'something' ].
+	stream := file binaryReadStream.
+	self should: [ file delete ] raise: CannotDeleteFileException.
+	[
+		200 milliSeconds wait.
+		stream close ] fork.
+	system insist: [ file delete ].
+	self deny: file exists
+]
+
+{ #category : 'tests' }
+DsWindowsSystemTest >> testJobKnowsItsProcesses [
+
+	| job process |
+	job := system groupOf: directory.
+	self assertEmpty: job processIds.
+	job open.
+	process := DsProcess
+		           startImage: (DsImageCopy to: directory / 'copy.image' onStart: [ 1 hour wait ]) write
+		           memory: 512 * 1024 * 1024
+		           arguments: #(  )
+		           log: directory / 'copy.log'
+		           group: job.
+	self assert: job processIds asArray equals: { process pid }.
+	job close.
+	self assert: job processIds asArray equals: { process pid }.
+	job endAbandoned.
+	self deny: process isRunning
+]
+
+{ #category : 'tests' }
+DsWindowsSystemTest >> testLogCanGoWhileItIsWritten [
+
+	self start: [ 1 hour wait ] during: [ :process |
+			self assert: process isRunning.
+			process log delete.
+			self deny: process log exists ]
+]
+
+{ #category : 'tests' }
+DsWindowsSystemTest >> testLongPathOfFiles [
+	"Only an image needs a short path."
+
+	| long pool |
+	long := directory / (String new: 100 withAll: $a) / (String new: 100 withAll: $b) / (String new: 100 withAll: $c).
+	pool := DsPool workers: 1.
+	[
+		(pool partition: #( 'one' 'two' )) writeLinesTo: long.
+		self assert: (pool linesOf: long) asArray sorted equals: #( 'one' 'two' ) ] ensure: [ pool stop ]
+]
+
+{ #category : 'tests' }
+DsWindowsSystemTest >> testNextPoolEndsWorkersThatAllHang [
+
+	self withKilledPoolSuspending: [ :pids | pids ] do: [ :pids :poolDirectory |
+			pids do: [ :each | self assert: (system isRunning: each) ].
+			self waitUntil: [ DsPoolDirectory isAbandoned: poolDirectory ].
+			DsPoolDirectory removeAbandonedIn: poolDirectory parent.
+			pids do: [ :each | self deny: (system isRunning: each) ].
+			self deny: poolDirectory exists ]
+]
+
+{ #category : 'tests' }
+DsWindowsSystemTest >> testNumberOfAProcessThatEndedBefore [
+	"The process that has the number now started after that time."
+
+	self start: [ 1 hour wait ] during: [ :process |
+			self assert: (system isRunning: process pid since: DateAndTime now).
+			self deny: (system isRunning: process pid since: DateAndTime now - 1 hour) ]
+]
+
+{ #category : 'tests' }
+DsWindowsSystemTest >> testPathTooLongForAnImage [
+	"The virtual machine would write no image, and say nothing."
+
+	| long pool |
+	long := directory / (String new: 100 withAll: $a) / (String new: 100 withAll: $b).
+	pool := DsPool new.
+	pool storageIn: long.
+	self
+		should: [ pool start ]
+		raise: DsError
+		whoseDescriptionIncludes: 'too long for an image'
+		description: 'It says what is wrong'.
+	self assertEmpty: long children
+]
+
+{ #category : 'tests' }
+DsWindowsSystemTest >> testWorkerEndsTheOneThatHangs [
+	"Nobody could remove the files that it has open."
+
+	self withKilledPoolSuspending: [ :pids | { pids first } ] do: [ :pids :poolDirectory |
+			self waitUntil: [ pids noneSatisfy: [ :each | system isRunning: each ] ].
+			self deny: poolDirectory exists ]
+]
+
+{ #category : 'helpers' }
+DsWindowsSystemTest >> withKilledPoolSuspending: aBlock do: anotherBlock [
+	"Kill the image of a pool with two busy workers, after some of them were suspended: those that the first block answers. Give the numbers of the workers and the directory of the pool to the other block."
+
+	| driver pids poolDirectory |
+	driver := DsProcess
+		          startImage: (DsImageCopy to: directory / 'driver.image' onStart: [ DsPoolTest driveIn: directory ]) write
+		          memory: 512 * 1024 * 1024
+		          arguments: #( 'driver' )
+		          log: directory / 'driver.log'.
+	[
+		self waitUntil: [ (directory / 'pids') exists ].
+		pids := (directory / 'pids') contents lines collect: [ :each | each asInteger ].
+		poolDirectory := (directory / 'where') contents asFileReference.
+		(aBlock value: pids) do: [ :each | system suspend: each ].
+		driver kill.
+		anotherBlock value: pids value: poolDirectory ] ensure: [
+			driver kill.
+			self waitUntil: [ driver isRunning not ] ]
+]

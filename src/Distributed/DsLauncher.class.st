@@ -22,7 +22,8 @@ Class {
 		'dataAddress',
 		'dataSecret',
 		'hasCopy',
-		'dataEncrypts'
+		'dataEncrypts',
+		'group'
 	],
 	#category : 'Distributed-Pool',
 	#package : 'Distributed',
@@ -45,6 +46,13 @@ DsLauncher class >> memoryOutsideOfOldSpace [
 	"What a virtual machine uses next to the objects that have lived a while: the new objects, the compiled code, its own code and data."
 
 	^ 80 * 1024 * 1024
+]
+
+{ #category : 'operations' }
+DsLauncher >> close [
+	"The workers go on: this only says that no other one will start."
+
+	group close
 ]
 
 { #category : 'private' }
@@ -122,11 +130,18 @@ DsLauncher >> localHost [
 	^ '127.0.0.1'
 ]
 
+{ #category : 'operations' }
+DsLauncher >> open [
+
+	group open
+]
+
 { #category : 'initialization' }
 DsLauncher >> setDirectory: aDirectory memory: bytes port: aPort secret: aSecret [
 
 	directory := aDirectory.
 	memory := bytes.
+	group := DsSystem current groupOf: aDirectory.
 	port := aPort.
 	secret := aSecret.
 	count := 0.
@@ -149,6 +164,7 @@ DsLauncher >> startWorker: aName [
 				  '--configuration'.
 				  configuration fullName }
 		  log: directory / (aName , '.log')
+		  group: group
 ]
 
 { #category : 'private' }

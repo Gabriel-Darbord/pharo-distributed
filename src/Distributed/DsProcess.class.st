@@ -27,13 +27,20 @@ Class {
 DsProcess class >> startImage: anImageFile memory: bytes arguments: aCollection log: aLogFile [
 	"Start a virtual machine like the one that runs this image. Bytes is the size its old space may reach."
 
+	^ self startImage: anImageFile memory: bytes arguments: aCollection log: aLogFile group: nil
+]
+
+{ #category : 'instance creation' }
+DsProcess class >> startImage: anImageFile memory: bytes arguments: aCollection log: aLogFile group: aGroupOrNil [
+	"The process belongs to the DsProcessGroup, which is open."
+
 	| words |
 	words := {
 		         Smalltalk vm fullPath.
 		         '--headless'.
 		         ('--maxOldSpaceSize=' , bytes printString).
 		         anImageFile fullName } , aCollection.
-	^ DsSystem current start: words image: anImageFile log: aLogFile
+	^ DsSystem current start: words image: anImageFile log: aLogFile group: aGroupOrNil
 ]
 
 { #category : 'testing' }

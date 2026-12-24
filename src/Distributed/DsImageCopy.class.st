@@ -69,9 +69,12 @@ DsImageCopy >> leaveProcesses [
 
 { #category : 'private - in the copy' }
 DsImageCopy >> leaveSourceFiles [
-	"The files of the sources and of the changes belong to the image that was copied. Pharo 13 goes on when it finds none next to the copy. Later versions would create them, which several copies cannot do at the same moment, and which only one could write on Windows."
+	"The files of the sources and of the changes belong to the image that was copied. A copy that starts would open or create its own, which several cannot do at the same moment, and which only one could write on Windows. Pharo 13 has no class that stands for having none."
 
-	self class environment at: #NoSourcesManager ifPresent: [ :class | (self class environment at: #SourcesManager) current: class new ]
+	self class environment
+		at: #NoSourcesManager
+		ifPresent: [ :class | (self class environment at: #SourcesManager) current: class new ]
+		ifAbsent: [ self class environment at: #SourceFiles put: (self class environment at: #SourceFileArray) new ]
 ]
 
 { #category : 'private - in the copy' }

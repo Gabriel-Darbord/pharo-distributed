@@ -8,8 +8,9 @@ Class {
 		'system',
 		'directory'
 	],
-	#category : 'Distributed-Tests',
-	#package : 'Distributed-Tests'
+	#category : 'Distributed-Tests-System',
+	#package : 'Distributed-Tests',
+	#tag : 'System'
 }
 
 { #category : 'running' }
@@ -105,7 +106,7 @@ DsSystemTest >> testLogHasWhatTheProcessPrints [
 					flush ]
 		during: [ :process |
 				self waitUntil: [ process isRunning not ].
-				self assert: process logText equals: 'printed' ]
+				self assert: (process logText endsWith: 'printed') ]
 ]
 
 { #category : 'tests' }

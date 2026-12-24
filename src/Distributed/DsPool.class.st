@@ -820,7 +820,9 @@ DsPool >> open [
 		            memory: memoryLimit
 		            port: listeners first port
 		            secret: secret.
-	launcher imageFile: imageFile.
+	launcher
+		imageFile: imageFile;
+		open.
 	joinSecret ifNotNil: [ self openForOtherMachines ].
 	events := AtomicSharedQueue new.
 	lastTick := Time millisecondClockValue.
@@ -1006,7 +1008,7 @@ DsPool >> removeFilesOf: aJob [
 	name := aJob directoryName.
 	files := directory / name.
 	self dispatch: [ workers do: [ :each | each isLocal ifFalse: [ each send: #clean id: 0 bytes: name utf8Encoded ] ] ].
-	[ files ensureDeleteAll ]
+	[ DsSystem current insist: [ files ensureDeleteAll ] ]
 		on: Error
 		do: [ :error | self dispatch: [ files ensureDeleteAll ] ]
 ]
@@ -1135,7 +1137,8 @@ DsPool >> stop [
 	self waitForEndOf: processes.
 	self failAll: 'The pool was stopped'.
 	workers := OrderedCollection new.
-	directory ensureDeleteAll
+	launcher close.
+	DsSystem current insist: [ directory ensureDeleteAll ]
 ]
 
 { #category : 'private' }

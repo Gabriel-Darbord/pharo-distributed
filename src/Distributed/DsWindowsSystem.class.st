@@ -59,6 +59,25 @@ DsWindowsSystem >> end: process [
 ]
 
 { #category : 'processes' }
+DsWindowsSystem >> groupOf: aDirectory [
+
+	^ DsWindowsJob directory: aDirectory
+]
+
+{ #category : 'files' }
+DsWindowsSystem >> insist: aBlock [
+	"Windows lets nobody delete or rename a file that is open elsewhere. A process that has just ended may have one open for some milliseconds more, and so may a scanner for viruses: try again for a while."
+
+	| end |
+	end := Time millisecondClockValue + 3000.
+	[
+		[ ^ aBlock value ]
+			on: Error
+			do: [ :error | Time millisecondClockValue > end ifTrue: [ error pass ] ].
+		20 milliSeconds wait ] repeat
+]
+
+{ #category : 'processes' }
 DsWindowsSystem >> isAlive: process [
 	"The process, as a handle. Its number stays taken as long as somebody has a handle, also when it has ended."
 
@@ -81,7 +100,7 @@ DsWindowsSystem >> isRunning: pid [
 
 { #category : 'processes' }
 DsWindowsSystem >> isRunning: pid since: aDateAndTime [
-	"A process that started later has the number of one that has ended."
+	"A process that started later has the number of one that has ended. The time of a file is cut to whole seconds: so a process that started within the next one counts as the same."
 
 	| ask |
 	ask := 16r1000.
@@ -89,7 +108,7 @@ DsWindowsSystem >> isRunning: pid since: aDateAndTime [
 			  self
 				  withProcess: pid
 				  access: ask
-				  do: [ :process | (self startOf: process) <= aDateAndTime ]
+				  do: [ :process | (self startOf: process) <= (aDateAndTime + 1 second) ]
 				  ifNone: [ true ] ]
 ]
 
@@ -210,9 +229,9 @@ DsWindowsSystem >> sizeOfText: anAddress [
 ]
 
 { #category : 'processes' }
-DsWindowsSystem >> start: words image: anImageFile log: aLogFile [
+DsWindowsSystem >> start: words image: anImageFile log: aLogFile group: aGroup [
 
-	^ (DsWindowsStart words: words log: aLogFile) start
+	^ (DsWindowsStart words: words log: aLogFile job: (aGroup ifNotNil: [ :job | job address ])) start
 ]
 
 { #category : 'private' }

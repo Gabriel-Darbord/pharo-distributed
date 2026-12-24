@@ -24,6 +24,19 @@ DsWindowsLibrary >> createFile: path access: access share: share security: secur
 ]
 
 { #category : 'processes' }
+DsWindowsLibrary >> createJob: name security: security [
+
+	^ self ffiCall: #( void * CreateJobObjectW #( void * security , void * name ) )
+]
+
+{ #category : 'processes' }
+DsWindowsLibrary >> createMutex: name [
+	"Answer a handle also when there is one of this name. Then the last error is 183."
+
+	^ self ffiCall: #( void * CreateMutexW #( NULL , int 0 , void * name ) )
+]
+
+{ #category : 'processes' }
 DsWindowsLibrary >> createProcess: commandLine flags: flags startup: startup into: information [
 	"The handles that the new process gets are in the startup information, and are the only ones."
 
@@ -67,6 +80,12 @@ DsWindowsLibrary >> free: address [
 ]
 
 { #category : 'processes' }
+DsWindowsLibrary >> information: kind ofJob: job into: buffer size: size [
+
+	^ self ffiCall: #( int QueryInformationJobObject #( void * job , uint32 kind , void * buffer , uint32 size , NULL ) )
+]
+
+{ #category : 'processes' }
 DsWindowsLibrary >> information: kind ofProcess: process into: buffer size: size needed: needed [
 
 	^ self
@@ -89,6 +108,12 @@ DsWindowsLibrary >> initializeAttributes: list count: count size: size [
 	^ self ffiCall: #( int InitializeProcThreadAttributeList #( void * list , uint32 count , uint32 0 , void * size ) )
 ]
 
+{ #category : 'processes' }
+DsWindowsLibrary >> is: process inJob: job into: answer [
+
+	^ self ffiCall: #( int IsProcessInJob #( void * process , void * job , void * answer ) )
+]
+
 { #category : 'errors' }
 DsWindowsLibrary >> lastError [
 
@@ -105,6 +130,13 @@ DsWindowsLibrary >> loadLibrary: path flags: flags [
 DsWindowsLibrary >> memoryOf: process into: counters size: size [
 
 	^ self ffiCall: #( int K32GetProcessMemoryInfo #( void * process , void * counters , uint32 size ) )
+]
+
+{ #category : 'processes' }
+DsWindowsLibrary >> openJob: name access: access [
+	"Answer a null address when nobody has a handle of such a job."
+
+	^ self ffiCall: #( void * OpenJobObjectW #( uint32 access , int 0 , void * name ) )
 ]
 
 { #category : 'processes' }

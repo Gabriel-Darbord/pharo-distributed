@@ -89,6 +89,15 @@ DsPoolTest >> testDirectoryIsPrivate [
 	self assert: (DsSystem current isPrivate: pool directory)
 ]
 
+{ #category : 'tests' }
+DsPoolTest >> testNewDirectoryIsNotAbandoned [
+	"The time of a file may be cut to whole seconds, and an image may make its directory at once."
+
+	pool start.
+	self deny: (DsPoolDirectory isAbandoned: pool directory).
+	self deny: ((DsPoolDirectory abandonedIn: pool directory parent) includes: pool directory)
+]
+
 { #category : 'tests - start' }
 DsPoolTest >> testNoticeAtTheStartOfAWorkerIsNoError [
 	"I take the place of a part of the system that starts with a worker."

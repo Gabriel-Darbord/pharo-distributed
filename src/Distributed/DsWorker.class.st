@@ -74,7 +74,7 @@ DsWorker class >> join: aHost port: aPort secret: aSecret in: aDirectory dataPor
 				 (#dataPort -> anInteger).
 				 (#dataSecret -> aSecret).
 				 (#dataEncrypts -> aBoolean).
-				 (#patience -> 60) } asDictionary) run ] ensure: [ storage ensureDeleteAll ]
+				 (#patience -> 60) } asDictionary) run ] ensure: [ DsSystem current insist: [ storage ensureDeleteAll ] ]
 ]
 
 { #category : 'starting' }
@@ -331,11 +331,19 @@ DsWorker >> places: aDictionary [
 ]
 
 { #category : 'private - pool' }
+DsWorker >> poolHasEnded [
+	"The number of its process tells it at once. The port tells it too: on Unix a process that nobody waits for keeps its number. On Windows a refused connection takes its whole time limit."
+
+	^ (DsPoolDirectory isAbandoned: self storage) or: [ self poolListens not ]
+]
+
+{ #category : 'private - pool' }
 DsWorker >> poolIsGone [
 	"The connection has ended. When nobody listens any more the image of the pool has ended without cleaning up, and I do it."
 
 	taskProcess ifNotNil: [ taskProcess suspend ].
-	self poolListens ifFalse: [ self storage ensureDeleteAll ]
+	self poolHasEnded ifFalse: [ ^ self ].
+	(DsSystem current groupOf: self storage) endOthers ifTrue: [ DsSystem current insist: [ self storage ensureDeleteAll ] ]
 ]
 
 { #category : 'private - pool' }

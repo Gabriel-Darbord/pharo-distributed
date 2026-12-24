@@ -15,7 +15,8 @@ Class {
 	#instVars : [
 		'words',
 		'log',
-		'handles'
+		'handles',
+		'job'
 	],
 	#category : 'Distributed-System',
 	#package : 'Distributed',
@@ -24,11 +25,25 @@ Class {
 
 { #category : 'instance creation' }
 DsWindowsStart class >> words: aCollection log: aFileReference [
-	"The first word is the path of the program."
+
+	^ self words: aCollection log: aFileReference job: nil
+]
+
+{ #category : 'instance creation' }
+DsWindowsStart class >> words: aCollection log: aFileReference job: anAddressOrNil [
+	"The first word is the path of the program. The process belongs to the job from its first moment, and inherits the handle."
 
 	^ self new
-		  setWords: aCollection log: aFileReference;
+		  setWords: aCollection log: aFileReference job: anAddressOrNil;
 		  yourself
+]
+
+{ #category : 'private' }
+DsWindowsStart >> attributeCount [
+
+	^ job
+		  ifNil: [ 1 ]
+		  ifNotNil: [ 2 ]
 ]
 
 { #category : 'private' }
@@ -38,18 +53,12 @@ DsWindowsStart >> commandLine [
 ]
 
 { #category : 'private' }
-DsWindowsStart >> initialize: attributes inherited: inherited [
+DsWindowsStart >> initialize: attributes [
 
-	| handleList size |
-	handleList := 16r20002.
+	| size |
 	size := ByteArray new: 8.
 	size unsignedLongAt: 1 put: self sizeOfAttributes.
-	(self library initializeAttributes: attributes count: 1 size: size) = 0 ifTrue: [ self signalNotStarted ].
-	(self library
-		 updateAttributes: attributes
-		 attribute: handleList
-		 value: inherited
-		 size: 16) = 0 ifTrue: [ self signalNotStarted ]
+	(self library initializeAttributes: attributes count: self attributeCount size: size) = 0 ifTrue: [ self signalNotStarted ]
 ]
 
 { #category : 'accessing' }
@@ -126,11 +135,24 @@ DsWindowsStart >> quoted: aString [
 				  nextPut: $" ]
 ]
 
+{ #category : 'private' }
+DsWindowsStart >> set: aNumber of: attributes to: addresses in: memory [
+	"The memory must stay until the process has started."
+
+	addresses doWithIndex: [ :each :index | memory pointerAt: index - 1 * 8 + 1 put: each ].
+	(self library
+		 updateAttributes: attributes
+		 attribute: aNumber
+		 value: memory
+		 size: addresses size * 8) = 0 ifTrue: [ self signalNotStarted ]
+]
+
 { #category : 'initialization' }
-DsWindowsStart >> setWords: aCollection log: aFileReference [
+DsWindowsStart >> setWords: aCollection log: aFileReference job: anAddressOrNil [
 
 	words := aCollection.
 	log := aFileReference.
+	job := anAddressOrNil.
 	handles := OrderedCollection new
 ]
 
@@ -146,7 +168,7 @@ DsWindowsStart >> sizeOfAttributes [
 
 	| size |
 	size := ByteArray new: 8.
-	self library initializeAttributes: ExternalAddress null count: 1 size: size.
+	self library initializeAttributes: ExternalAddress null count: self attributeCount size: size.
 	^ size unsignedLongAt: 1
 ]
 
@@ -164,16 +186,27 @@ DsWindowsStart >> start [
 { #category : 'private' }
 DsWindowsStart >> startReading: input writing: output [
 
+	| inheritedHandles jobs |
+	inheritedHandles := 16r20002.
+	jobs := 16r2000D.
 	^ ExternalAddress
 		  allocateMemoryOfSizes: {
 				  self sizeOfAttributes.
-				  16 }
-		  during: [ :attributes :inherited |
-				  inherited
-					  pointerAt: 1 put: input;
-					  pointerAt: 9 put: output.
-				  self initialize: attributes inherited: inherited.
-				  [ self startWith: (self startupReading: input writing: output attributes: attributes) ] ensure: [
+				  24.
+				  8 }
+		  during: [ :attributes :inherited :jobList |
+				  self initialize: attributes.
+				  [
+					  self
+						  set: inheritedHandles
+						  of: attributes
+						  to: ({
+								   input.
+								   output.
+								   job } reject: [ :each | each isNil ])
+						  in: inherited.
+					  job ifNotNil: [ self set: jobs of: attributes to: { job } in: jobList ].
+					  self startWith: (self startupReading: input writing: output attributes: attributes) ] ensure: [
 					  self library deleteAttributes: attributes ] ]
 ]
 
