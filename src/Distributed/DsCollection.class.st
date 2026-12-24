@@ -523,8 +523,8 @@ DsCollection >> saved [
 
 	| saved |
 	saved := DsSaved pool: pool label: node label.
+	pool addKept: saved. "Before its files: the pool removes those of collections that it does not know"
 	[ (self jobFor: DsSaveOutput new) saveIn: saved ] ifCurtailed: [ saved drop ].
-	pool addKept: saved.
 	^ self class pool: pool node: (DsSavedNode saved: saved cut: (node hasCurrentCut ifTrue: [ node cut ]))
 ]
 

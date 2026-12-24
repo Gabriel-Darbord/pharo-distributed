@@ -232,6 +232,31 @@ DsKeptStoreTest >> testPartitionsOfOneCollectionDoNotPushEachOther [
 ]
 
 { #category : 'tests' }
+DsKeptStoreTest >> testRemoveDirectoriesOfUnknownCollections [
+
+	#( 'kept-1/a' 'kept-2/b' 'kept-12/c' 'job-3/d' ) do: [ :each | (directory / each) ensureCreateFile ].
+	DsKeptStore removeDirectoriesIn: directory besides: #( 1 ).
+	self assertCollection: (directory directories collect: [ :each | each basename ]) hasSameElements: #( 'kept-1' 'job-3' ).
+	self assert: (directory / 'kept-1' / 'a') exists.
+	DsKeptStore removeDirectoriesIn: directory / 'nowhere' besides: #(  )
+]
+
+{ #category : 'tests' }
+DsKeptStoreTest >> testRemoveWhatSomebodyElseRemoves [
+	"The pool and all workers remove the same files. None may stop at what is gone already, or at a directory in which a task still writes."
+
+	| target |
+	target := directory / 'kept-1'.
+	DsKeptStore removeDirectory: target.
+	(target / 'a') ensureCreateFile.
+	DsKeptStore tryToRemove: target / 'b'.
+	DsKeptStore tryToRemove: target.
+	self assert: (target / 'a') exists.
+	DsKeptStore removeDirectory: target.
+	self deny: target exists
+]
+
+{ #category : 'tests' }
 DsKeptStoreTest >> testWhatIsTooLargePushesNothing [
 
 	self keep: 1 index: 1 bytes: 60.

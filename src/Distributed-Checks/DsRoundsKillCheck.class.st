@@ -81,6 +81,12 @@ DsRoundsKillCheck >> initialize [
 	problems := OrderedCollection new
 ]
 
+{ #category : 'private' }
+DsRoundsKillCheck >> keptDirectoriesOf: aPool [
+
+	^ aPool directory directories select: [ :each | each basename beginsWith: 'kept-' ]
+]
+
 { #category : 'accessing' }
 DsRoundsKillCheck >> keptMemory: bytes [
 	"How much each worker may keep."
@@ -146,12 +152,17 @@ DsRoundsKillCheck >> lookFor: pids and: files after: seed [
 DsRoundsKillCheck >> lookForKeptIn: aPool after: seed [
 	"The program has dropped all that it kept."
 
-	| isEmpty |
+	| bytes isEmpty |
 	isEmpty := self waitAtMost: 10 until: [
-			           aPool kept isEmpty and: [
-				           (aPool directory directories noneSatisfy: [ :each | each basename beginsWith: 'kept-' ]) and: [
-					           (self bytesKeptIn: aPool) = 0 ] ] ].
-	isEmpty ifFalse: [ self note: 'kept partitions are left' after: seed ]
+			           bytes := self bytesKeptIn: aPool.
+			           bytes = 0 and: [ aPool kept isEmpty and: [ (self keptDirectoriesOf: aPool) isEmpty ] ] ].
+	isEmpty ifFalse: [
+			self
+				note: ('kept partitions are left: {1} collections, {2} bytes in memory, the files {3}' format: {
+							 aPool kept size.
+							 bytes.
+							 ((self keptDirectoriesOf: aPool) collect: [ :each | each basename -> (each entries collect: [ :entry | entry basename ]) ]) })
+				after: seed ]
 ]
 
 { #category : 'private' }

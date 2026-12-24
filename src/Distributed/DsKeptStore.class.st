@@ -51,6 +51,38 @@ DsKeptStore class >> directoryNameOf: id [
 	^ 'kept-' , id printString
 ]
 
+{ #category : 'dropping' }
+DsKeptStore class >> removeDirectoriesIn: aStorage besides: ids [
+	"A worker that is killed may leave files of a collection that was dropped, which nobody knows of. Remove the directories of all collections but these."
+
+	| names directories |
+	names := ids collect: [ :each | self directoryNameOf: each ].
+	directories := [ aStorage directories ]
+		               on: Error
+		               do: [ :error | "The storage is gone, and all of them with it" ^ self ].
+	directories
+		select: [ :each | (each basename beginsWith: 'kept-') and: [ (names includes: each basename) not ] ]
+		thenDo: [ :each | self removeDirectory: each ]
+]
+
+{ #category : 'dropping' }
+DsKeptStore class >> removeDirectory: aDirectory [
+	"The pool and its workers may remove the same directory at the same moment. So whoever finds a file gone goes on with the next one: the others may be killed before they have finished."
+
+	[ aDirectory files do: [ :each | self tryToRemove: each ] ]
+		on: Error
+		do: [ :error | "The directory went while I read it, or it was never there" ].
+	self tryToRemove: aDirectory
+]
+
+{ #category : 'dropping' }
+DsKeptStore class >> tryToRemove: aFileReference [
+
+	[ aFileReference ensureDelete ]
+		on: Error
+		do: [ :error | "Somebody else was faster, or a task writes into the directory: then its worker removes it" ]
+]
+
 { #category : 'keeping' }
 DsKeptStore >> add: aData [
 	"All of the partition is there, and its bytes were reserved. The limit may have become lower since then."
@@ -349,9 +381,7 @@ DsKeptStore >> removeEntry: aKey [
 { #category : 'dropping' }
 DsKeptStore >> removeFilesOf: id [
 
-	[ (directory / (self directoryNameOf: id)) ensureDeleteAll ]
-		on: Error
-		do: [ :error | "Another worker removes the same files. The rest goes with the storage" ]
+	self class removeDirectory: directory / (self directoryNameOf: id)
 ]
 
 { #category : 'keeping' }

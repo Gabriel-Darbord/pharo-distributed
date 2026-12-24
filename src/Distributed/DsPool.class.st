@@ -372,9 +372,7 @@ DsPool >> dropKept: id [
 	"Leave nothing of it, in memory or in files. A worker does it when it reads this, which may be after I do."
 
 	workers do: [ :each | each send: #drop id: id ].
-	[ (directory / (DsKeptStore directoryNameOf: id)) ensureDeleteAll ]
-		on: Error
-		do: [ :error | "A worker removes the same files. The rest goes with the directory" ]
+	DsKeptStore removeDirectory: directory / (DsKeptStore directoryNameOf: id)
 ]
 
 { #category : 'private' }
@@ -990,11 +988,13 @@ DsPool >> rememberLoss: aString [
 
 { #category : 'private - workers' }
 DsPool >> remove: aWorker [
-	"With it goes what it kept in memory. The files of a worker of this machine stay: they are in the directory of all of them."
+	"With it goes what it kept in memory. The files of a worker of this machine stay: they are in the directory of all of them. Only those of collections that were dropped go: perhaps it was the one that had to remove them."
 
 	workers remove: aWorker.
 	kept do: [ :each | each forgetWorker: aWorker ].
-	aWorker isLocal ifFalse: [ kept do: [ :each | each forgetStorage: aWorker storage path: nil ] ]
+	aWorker isLocal
+		ifTrue: [ DsKeptStore removeDirectoriesIn: directory besides: (kept collect: [ :each | each id ]) ]
+		ifFalse: [ kept do: [ :each | each forgetStorage: aWorker storage path: nil ] ]
 ]
 
 { #category : 'jobs' }

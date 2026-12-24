@@ -158,6 +158,9 @@ What was refused:
   then the task that wanted to read it.
 - Each attempt has a number. What comes from an attempt that nobody waits for is
   dropped, and its files are removed.
+- A worker that is killed may leave files of a kept collection that was dropped a
+  moment before. When the pool loses a worker, it removes the files of all
+  collections that it does not know.
 - `writeLinesTo:` gives the files their names at the end, so that a failed job
   leaves none.
 - A worker that loses its pool ends itself, and removes the directory of the

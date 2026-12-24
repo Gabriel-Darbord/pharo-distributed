@@ -188,6 +188,35 @@ DsKeepingTest >> testKeepOfWhatIsKept [
 ]
 
 { #category : 'tests' }
+DsKeepingTest >> testKilledWorkerLeavesNoFileOfADroppedCollection [
+	"A worker that is killed after it wrote such a file can neither remove it nor tell of it."
+
+	| saved left |
+	saved := (pool partition: (1 to: 100) into: 4) saved.
+	left := pool directory / 'kept-0' / '1-1-1'.
+	left ensureCreateFile.
+	self killWorkerNamed: pool workers first name.
+	self waitUntil: [ left parent exists not ].
+	self assert: self keptDirectories size equals: 1.
+	self assert: saved sum equals: 5050
+]
+
+{ #category : 'tests' }
+DsKeepingTest >> testKilledWorkerWhileACollectionIsSaved [
+	"The files that are there already belong to a collection that is not finished."
+
+	| result job |
+	job := [
+		       result := ((pool partition: (1 to: 40) into: 8) collect: [ :each |
+				                  50 milliSeconds wait.
+				                  each ]) saved sum ] fork.
+	self waitUntil: [ pool kept isNotEmpty ].
+	self killWorkerNamed: pool workers first name.
+	self waitUntil: [ job isTerminated ].
+	self assert: result equals: 820
+]
+
+{ #category : 'tests' }
 DsKeepingTest >> testLaterJobsDoNotComputeAgain [
 
 	| kept |
