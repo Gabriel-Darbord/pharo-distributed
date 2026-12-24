@@ -13,7 +13,7 @@ I make the two sides of a new connection prove to each other that they know the 
 
 Until then a frame has at most #largestFrame bytes, and the whole exchange at most #timeLimit seconds. I signal DsRefused when a check fails, and close the connection.
 
-I prove who is there when the connection opens. I do not encrypt what goes through it afterwards, and do not sign it.
+I prove who is there when the connection opens. I do not encrypt what goes through it afterwards, and do not sign it: this is for two processes of one machine. My subclass DsTlsHandshake does both, for two machines.
 "
 Class {
 	#name : 'DsHandshake',
@@ -53,6 +53,15 @@ DsHandshake class >> secret: aStringOrByteArray [
 		  yourself
 ]
 
+{ #category : 'instance creation' }
+DsHandshake class >> secret: aStringOrByteArray encrypts: aBoolean [
+	"Answer a handshake that encrypts the connection first, or one that does not."
+
+	^ (aBoolean
+		   ifTrue: [ DsTlsHandshake ]
+		   ifFalse: [ self ]) secret: aStringOrByteArray
+]
+
 { #category : 'handshake' }
 DsHandshake >> admit: aConnection [
 	"The side that listens. Answer the role -> the name of who is there."
@@ -61,6 +70,7 @@ DsHandshake >> admit: aConnection [
 		  on: aConnection
 		  do: [
 				  | nonce answer proof data |
+				  self prepare: aConnection listens: true.
 				  nonce := self class randomBytes: 32.
 				  aConnection send: #challenge id: self version bytes: nonce.
 				  answer := self next: #answer from: aConnection.
@@ -91,6 +101,7 @@ DsHandshake >> join: aConnection as: aRole name: aName [
 		on: aConnection
 		do: [
 				| nonce data |
+				self prepare: aConnection listens: false.
 				nonce := self next: #challenge from: aConnection.
 				data := (self class randomBytes: 32) , (aRole , ' ' , aName) utf8Encoded.
 				aConnection send: #answer id: self version bytes: (self proofOf: nonce , data as: 'join') , data.
@@ -123,9 +134,16 @@ DsHandshake >> on: aConnection do: aBlock [
 		  | result |
 		  result := [ aBlock value ]
 			            on: ConnectionClosed
-			            do: [ :error | self refuse: 'closed the connection before both sides had proved that they know the secret' ].
+			            do: [ :error | self refuseAfter: error ].
 		  isDone := true.
 		  result ] ensure: [ isDone ifFalse: [ aConnection close ] ]
+]
+
+{ #category : 'private' }
+DsHandshake >> prepare: aConnection listens: aBoolean [
+	"The connection stays as it is."
+
+	
 ]
 
 { #category : 'private' }
@@ -140,6 +158,13 @@ DsHandshake >> proofOf: aByteArray as: aLabel [
 DsHandshake >> refuse: aReason [
 
 	DsRefused signal: 'The other side ' , aReason
+]
+
+{ #category : 'private' }
+DsHandshake >> refuseAfter: aConnectionClosed [
+
+	self refuse:
+		'closed the connection before both sides had proved that they know the secret. This also happens when only one of them encrypts'
 ]
 
 { #category : 'private' }

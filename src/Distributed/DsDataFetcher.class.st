@@ -3,7 +3,7 @@ I read pieces of files that are in the storage of other workers, from the DsData
 
 The pool tells which workers have which storage, each time one joins or leaves. Workers of one machine that share a storage are asked one after the other, until one answers.
 
-	fetcher := DsDataFetcher secret: aSecret name: 'worker-1'.
+	fetcher := DsDataFetcher handshake: (DsTlsHandshake secret: aSecret) name: 'worker-1'.
 	fetcher places: { ('storage' -> { { 'localhost'. 4000 } }) } asDictionary.
 	fetcher read: 'a file' of: 'storage' from: 0 size: 100
 
@@ -13,10 +13,10 @@ Class {
 	#name : 'DsDataFetcher',
 	#superclass : 'Object',
 	#instVars : [
-		'secret',
 		'name',
 		'places',
-		'connections'
+		'connections',
+		'handshake'
 	],
 	#category : 'Distributed-Machines',
 	#package : 'Distributed',
@@ -24,10 +24,10 @@ Class {
 }
 
 { #category : 'instance creation' }
-DsDataFetcher class >> secret: aSecret name: aString [
+DsDataFetcher class >> handshake: aHandshake name: aString [
 
 	^ self new
-		  setSecret: aSecret name: aString;
+		  setHandshake: aHandshake name: aString;
 		  yourself
 ]
 
@@ -80,7 +80,7 @@ DsDataFetcher >> connectionTo: aPlace [
 	^ connections at: aPlace ifAbsentPut: [
 			  | connection |
 			  connection := DsConnection to: aPlace first port: aPlace second timeout: 5.
-			  (DsHandshake secret: secret) join: connection as: DsDataServer role name: name.
+			  handshake join: connection as: DsDataServer role name: name.
 			  connection patience: self class timeLimit.
 			  connection ]
 ]
@@ -110,9 +110,9 @@ DsDataFetcher >> read: aPath of: aStorage from: position size: size [
 ]
 
 { #category : 'initialization' }
-DsDataFetcher >> setSecret: aSecret name: aString [
+DsDataFetcher >> setHandshake: aHandshake name: aString [
 
-	secret := aSecret.
+	handshake := aHandshake.
 	name := aString.
 	places := Dictionary new.
 	connections := Dictionary new

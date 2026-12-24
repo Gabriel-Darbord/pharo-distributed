@@ -17,7 +17,8 @@ Class {
 		'lastHeard',
 		'memory',
 		'fetcher',
-		'dataServer'
+		'dataServer',
+		'handshake'
 	],
 	#category : 'Distributed-Pool',
 	#package : 'Distributed',
@@ -34,7 +35,7 @@ DsWorker class >> commandName [
 { #category : 'instance creation' }
 DsWorker class >> configuration: aDictionary [
 	"The keys: host, port and secret of the pool, name of this worker, and storage, the directory where it writes.
-	These may be absent: isCopy, whether the image is a copy of that of the pool; patience, the seconds to try until the pool is there; dataAddress, dataPort and dataSecret, for the workers that read what this one wrote."
+	These may be absent: encrypts, false when what goes to the pool is not encrypted, for a pool of this machine; isCopy, whether the image is a copy of that of the pool; patience, the seconds to try until the pool is there; dataAddress, dataPort, dataSecret and dataEncrypts, for the workers that read what this one wrote."
 
 	^ self new
 		  setConfiguration: aDictionary;
@@ -43,21 +44,48 @@ DsWorker class >> configuration: aDictionary [
 
 { #category : 'starting' }
 DsWorker class >> join: aHost port: aPort secret: aSecret in: aDirectory dataPort: anInteger [
-	"Work for a pool of another machine, until it ends. What I write goes to a new directory in this one, which I remove. The other workers read it through the port for data, or through a free one when it is 0."
+	"Work for a pool of another machine, until it ends. What I write goes to a new directory in this one, which I remove. The other workers read it through the port for data, or through a free one when it is 0. All that goes between the machines is encrypted."
+
+	self
+		join: aHost
+		port: aPort
+		secret: aSecret
+		in: aDirectory
+		dataPort: anInteger
+		encrypts: true
+]
+
+{ #category : 'private' }
+DsWorker class >> join: aHost port: aPort secret: aSecret in: aDirectory dataPort: anInteger encrypts: aBoolean [
 
 	| storage |
 	storage := DsPoolDirectory createIn: aDirectory.
-	^ [
-		  (self configuration: {
-				   (#host -> aHost).
-				   (#port -> aPort).
-				   (#secret -> aSecret).
-				   (#name -> self nameForJoining).
-				   (#storage -> storage fullName).
-				   (#dataAddress -> #[ 0 0 0 0 ]).
-				   (#dataPort -> anInteger).
-				   (#dataSecret -> aSecret).
-				   (#patience -> 60) } asDictionary) run ] ensure: [ storage ensureDeleteAll ]
+	[
+		(self configuration: {
+				 (#host -> aHost).
+				 (#port -> aPort).
+				 (#secret -> aSecret).
+				 (#encrypts -> aBoolean).
+				 (#name -> self nameForJoining).
+				 (#storage -> storage fullName).
+				 (#dataAddress -> #[ 0 0 0 0 ]).
+				 (#dataPort -> anInteger).
+				 (#dataSecret -> aSecret).
+				 (#dataEncrypts -> aBoolean).
+				 (#patience -> 60) } asDictionary) run ] ensure: [ storage ensureDeleteAll ]
+]
+
+{ #category : 'starting' }
+DsWorker class >> joinUnprotected: aHost port: aPort secret: aSecret in: aDirectory dataPort: anInteger [
+	"Work for a pool that was told to wait with #listenUnprotectedOn:port:secret:. Nothing is encrypted."
+
+	self
+		join: aHost
+		port: aPort
+		secret: aSecret
+		in: aDirectory
+		dataPort: anInteger
+		encrypts: false
 ]
 
 { #category : 'starting' }
@@ -146,7 +174,7 @@ DsWorker >> connectAs: aRole [
 
 	| result |
 	result := self openConnection.
-	(DsHandshake secret: (configuration at: #secret)) join: result as: aRole name: self name.
+	self handshake join: result as: aRole name: self name.
 	^ result
 ]
 
@@ -196,6 +224,13 @@ DsWorker >> handle: aFrame [
 	aFrame kind = #forget ifTrue: [ ^ programs removeKey: aFrame id ifAbsent: [ ] ].
 	aFrame kind = #places ifTrue: [ ^ self places: aFrame object ].
 	aFrame kind = #clean ifTrue: [ ^ self remove: aFrame bytes utf8Decoded ]
+]
+
+{ #category : 'private - pool' }
+DsWorker >> handshake [
+
+	^ handshake ifNil: [
+		  handshake := DsHandshake secret: (configuration at: #secret) encrypts: (configuration at: #encrypts ifAbsent: [ true ]) ]
 ]
 
 { #category : 'private - pool' }
@@ -324,7 +359,7 @@ DsWorker >> remove: aDirectoryName [
 
 { #category : 'running' }
 DsWorker >> run [
-	"Answer when the pool said to stop, or is gone. Signal DsRefused when it does not want me."
+	"Answer when the pool said to stop, or is gone. Signal DsRefused when it does not want me, and DsTlsFailure when somebody changed what it sent."
 
 	| description |
 	(DsWorkerErrorHandler on: self) install.
@@ -337,7 +372,9 @@ DsWorker >> run [
 	[
 		[ self readFrames ]
 			on: ConnectionClosed
-			do: [ :error | self poolIsGone ] ] ensure: [ self leave ]
+			do: [ :error |
+					self poolIsGone.
+					(error isKindOf: DsTlsFailure) ifTrue: [ error pass ] ] ] ensure: [ self leave ]
 ]
 
 { #category : 'private - tasks' }
@@ -375,14 +412,15 @@ DsWorker >> startBeating [
 DsWorker >> startDataServer [
 	"Only for a pool that has workers on several machines."
 
-	| secret |
+	| secret dataHandshake |
 	secret := configuration at: #dataSecret ifAbsent: [ ^ self ].
-	fetcher := DsDataFetcher secret: secret name: self name.
+	dataHandshake := DsHandshake secret: secret encrypts: (configuration at: #dataEncrypts ifAbsent: [ true ]).
+	fetcher := DsDataFetcher handshake: dataHandshake name: self name.
 	dataServer := DsDataServer
 		              storage: self storage
 		              address: (configuration at: #dataAddress)
 		              port: (configuration at: #dataPort)
-		              secret: secret
+		              handshake: dataHandshake
 ]
 
 { #category : 'private - tasks' }

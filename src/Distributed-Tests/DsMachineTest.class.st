@@ -32,26 +32,40 @@ DsMachineTest >> defaultTimeLimit [
 ]
 
 { #category : 'helpers' }
-DsMachineTest >> joinWith: aSecret after: aBlock [
-	"Start a copy of this image that evaluates the block and joins the pool. It tells its code, as an image that is no copy."
+DsMachineTest >> joinUnprotected [
 
-	| port image storage |
-	port := pool joinPort.
-	storage := directory.
-	image := directory / ('worker-{1}.image' format: { processes size }).
-	(DsImageCopy to: image onStart: [
-			 aBlock value.
-			 DsWorker
-				 join: '127.0.0.1'
-				 port: port
-				 secret: aSecret
-				 in: storage
-				 dataPort: 0 ]) write.
-	^ processes add: (DsProcess
-			   startImage: image
-			   memory: 512 * 1024 * 1024
-			   arguments: #( 'worker' )
-			   log: directory / (image basename , '.log'))
+	| aSecret |
+	aSecret := secret.
+	^ self startImage: [ :port :storage |
+			  DsWorker
+				  joinUnprotected: '127.0.0.1'
+				  port: port
+				  secret: aSecret
+				  in: storage
+				  dataPort: 0 ]
+]
+
+{ #category : 'helpers' }
+DsMachineTest >> joinWith: aSecret after: aBlock [
+	"It tells its code, as an image that is no copy."
+
+	^ self startImage: [ :port :storage |
+			  aBlock value.
+			  DsWorker
+				  join: '127.0.0.1'
+				  port: port
+				  secret: aSecret
+				  in: storage
+				  dataPort: 0 ]
+]
+
+{ #category : 'helpers' }
+DsMachineTest >> restartUnprotected [
+
+	pool stop.
+	pool
+		listenUnprotectedOn: #[ 127 0 0 1 ] port: 0 secret: secret;
+		start
 ]
 
 { #category : 'running' }
@@ -67,6 +81,22 @@ DsMachineTest >> setUp [
 		        listenOn: #[ 127 0 0 1 ] port: 0 secret: secret;
 		        start;
 		        yourself
+]
+
+{ #category : 'helpers' }
+DsMachineTest >> startImage: aBlock [
+	"Start a copy of this image that evaluates the block with the port of the pool and a directory."
+
+	| port image storage |
+	port := pool joinPort.
+	storage := directory.
+	image := directory / ('worker-{1}.image' format: { processes size }).
+	(DsImageCopy to: image onStart: [ aBlock value: port value: storage ]) write.
+	^ processes add: (DsProcess
+			   startImage: image
+			   memory: 512 * 1024 * 1024
+			   arguments: #( 'worker' )
+			   log: directory / (image basename , '.log'))
 ]
 
 { #category : 'helpers' }
@@ -164,6 +194,53 @@ DsMachineTest >> testPlacesInTheInspector [
 ]
 
 { #category : 'tests' }
+DsMachineTest >> testPoolDoesNotStartWithoutEncryption [
+	"As where no OpenSSL is found."
+
+	pool stop.
+	self withoutOpenSSL: [
+			self
+				should: [ pool start ]
+				raise: DsTlsFailure
+				whoseDescriptionIncludes: 'no OpenSSL was found'
+				description: 'It says why' ].
+	self deny: pool isRunning.
+	self waitUntil: [ directory directories isEmpty ]
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testUnprotectedOnBothSides [
+	"For who asks for it by name."
+
+	self restartUnprotected.
+	2 timesRepeat: [ self joinUnprotected ].
+	pool waitForWorkers: 2 within: 60 seconds.
+	self assertSums: self sumsByKey
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testUnprotectedPoolIsRefused [
+
+	| worker |
+	self restartUnprotected.
+	worker := self joinWith: secret after: [ ].
+	self waitUntil: [ worker isRunning not ].
+	self assertEmpty: pool workers.
+	self assert: (worker logText includesSubstring: 'does not encrypt the connection as this side does')
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testUnprotectedWorkerIsRefused [
+
+	| worker |
+	worker := self joinUnprotected.
+	self waitUntil: [ worker isRunning not ].
+	self assertEmpty: pool workers.
+	self denyEmpty: pool refusals.
+	self assert: (worker logText includesSubstring: 'only one of them encrypts')
+]
+
+{ #category : 'tests' }
 DsMachineTest >> testWorkerWithOtherCode [
 
 	| worker |
@@ -193,4 +270,16 @@ DsMachineTest >> waitUntil: aBlock [
 	[ aBlock value ] whileFalse: [
 			self assert: Time millisecondClockValue < end description: 'It took too long'.
 			20 milliSeconds wait ]
+]
+
+{ #category : 'helpers' }
+DsMachineTest >> withoutOpenSSL: aBlock [
+
+	| versions |
+	versions := DsOpenSSL class >> #versions.
+	DsOpenSSL class compile: 'versions ^ #( ''0'' )' classified: 'generated'.
+	DsOpenSSL forgetSession.
+	aBlock ensure: [
+			DsOpenSSL class addSelectorSilently: #versions withMethod: versions.
+			DsOpenSSL forgetSession ]
 ]

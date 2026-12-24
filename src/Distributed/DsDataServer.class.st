@@ -1,7 +1,7 @@
 "
 I send pieces of the files in the storage of a worker to workers that have another storage. I work while the worker runs a task: who asks waits for me only.
 
-	server := DsDataServer storage: aDirectory address: #[ 0 0 0 0 ] port: 0 secret: aSecret.
+	server := DsDataServer storage: aDirectory address: #[ 0 0 0 0 ] port: 0 handshake: (DsTlsHandshake secret: aSecret).
 	server port.
 	server stop
 
@@ -27,11 +27,11 @@ DsDataServer class >> role [
 ]
 
 { #category : 'instance creation' }
-DsDataServer class >> storage: aDirectory address: aByteArray port: anInteger secret: aSecret [
+DsDataServer class >> storage: aDirectory address: aByteArray port: anInteger handshake: aHandshake [
 
 	^ self new
 		  setStorage: aDirectory;
-		  listenOn: aByteArray port: anInteger secret: aSecret;
+		  listenOn: aByteArray port: anInteger handshake: aHandshake;
 		  yourself
 ]
 
@@ -58,12 +58,12 @@ DsDataServer >> bytesFor: aRequest [
 ]
 
 { #category : 'initialization' }
-DsDataServer >> listenOn: aByteArray port: anInteger secret: aSecret [
+DsDataServer >> listenOn: aByteArray port: anInteger handshake: aHandshake [
 
 	listener := DsListener
 		            address: aByteArray
 		            port: anInteger
-		            secret: aSecret
+		            handshake: aHandshake
 		            do: [ :connection :role :name | self serve: connection as: role ]
 ]
 

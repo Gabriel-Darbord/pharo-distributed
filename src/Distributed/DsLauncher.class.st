@@ -21,7 +21,8 @@ Class {
 		'secret',
 		'dataAddress',
 		'dataSecret',
-		'hasCopy'
+		'hasCopy',
+		'dataEncrypts'
 	],
 	#category : 'Distributed-Pool',
 	#package : 'Distributed',
@@ -48,12 +49,14 @@ DsLauncher class >> memoryOutsideOfOldSpace [
 
 { #category : 'private' }
 DsLauncher >> configurationOf: aName [
+	"What goes between processes of this machine is not encrypted."
 
 	| configuration |
 	configuration := {
 		                 (#host -> '127.0.0.1').
 		                 (#port -> port).
 		                 (#secret -> secret).
+		                 (#encrypts -> false).
 		                 (#name -> aName).
 		                 (#storage -> directory fullName).
 		                 (#isCopy -> imageFile isNil) } asDictionary.
@@ -61,7 +64,8 @@ DsLauncher >> configurationOf: aName [
 			configuration
 				at: #dataAddress put: dataAddress;
 				at: #dataPort put: 0;
-				at: #dataSecret put: dataSecret ].
+				at: #dataSecret put: dataSecret;
+				at: #dataEncrypts put: dataEncrypts ].
 	^ configuration
 ]
 
@@ -84,11 +88,12 @@ DsLauncher >> copyImage [
 ]
 
 { #category : 'accessing' }
-DsLauncher >> dataAddress: aByteArray secret: aSecret [
+DsLauncher >> dataAddress: aByteArray secret: aSecret encrypts: aBoolean [
 	"The workers let those of other machines read what they wrote, at this address and with this secret."
 
 	dataAddress := aByteArray.
-	dataSecret := aSecret
+	dataSecret := aSecret.
+	dataEncrypts := aBoolean
 ]
 
 { #category : 'operations' }

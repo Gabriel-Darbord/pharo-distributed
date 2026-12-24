@@ -58,9 +58,9 @@ back then costs more than the work itself.
 
 ## What it does not do
 
-- **It does not protect what goes through the network.** Workers on other
-  machines must know a secret, but nothing is encrypted. Who knows the secret
-  can run any code. Read [Several machines](docs/machines.md) first.
+- **It does not protect you from who knows the secret.** What goes between
+  machines is encrypted, and both sides prove that they know the same secret. But
+  who knows it can run any code. Read [Several machines](docs/machines.md) first.
 - It does not talk to YARN, and not to a Spark cluster. It reads and writes
   HDFS, and runs Pharo code [with Hadoop Streaming](docs/hadoop.md).
 - It keeps no result in memory between two jobs: each job computes from the
@@ -84,8 +84,8 @@ of one image, which use one core together.
   know about them
 - [Pools and tasks](docs/tasks.md): single tasks, what can be sent, memory and
   time limits, lost workers
-- [Several machines](docs/machines.md): how workers join, and what is not
-  protected
+- [Several machines](docs/machines.md): how workers join, what is protected,
+  and what is not
 - [Hadoop](docs/hadoop.md): HDFS and Hadoop Streaming
 - [Seeing a job](docs/jobs.md): progress, times, sizes, and the slowest task
 - [How it works](docs/design.md)

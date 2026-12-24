@@ -61,6 +61,21 @@ It needs only Docker. Two containers on one network are the two machines: the
 tests of `Distributed-Tests` run in one, with a worker in the other. A third
 container has a worker with a wrong secret, which must be refused.
 
+## The network between two machines
+
+```sh
+checks/machines/wire.sh
+```
+
+It needs only Docker. It captures all that goes between two containers during a
+job, and searches it for words of the data, of the code, and for the secret. The
+same job without protection shows that the search finds them.
+
+Then it attacks. `openssl s_client` tries old protocols, another cipher, and no
+certificate. A program between the pool and the worker changes a byte, repeats a
+record or leaves one out. Each time the connection must end with an error that
+says why, and the task that waits must not run.
+
 ## Hadoop
 
 ```sh
@@ -72,5 +87,5 @@ It needs only Docker. It starts a real Hadoop and runs the tests of
 other one wrote. Then Hadoop Streaming counts the words of a text with
 `DsWordCount` and with a program in Python, and the counts must be the same.
 
-Both scripts take the version of Pharo from the variable `PHARO`: 130, 140 or
+These scripts take the version of Pharo from the variable `PHARO`: 130, 140 or
 150.

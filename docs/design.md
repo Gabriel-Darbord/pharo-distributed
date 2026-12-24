@@ -62,6 +62,43 @@ part that is still too large is cut again. A sort has only runs, which it merges
 One thing cannot be cut: the values of a single key for `groupByKey`. They must
 fit in the memory of a worker.
 
+## Between machines
+
+`DsTlsHandshake` encrypts a connection with TLS before the first frame. It calls
+the OpenSSL that the virtual machine or the system brings, through FFI. The
+sockets stay those of Pharo: `DsTlsSession` only turns bytes into other bytes.
+
+The user has one secret and should need nothing else. So both sides make the same
+key and the same certificate from it:
+
+1. `scrypt` makes 32 bytes from the secret. This is slow on purpose, against who
+   tries many secrets.
+2. These bytes are a private key (Ed25519), and the key signs a certificate. No
+   part of it depends on the machine or the time, so all sides get the same bytes.
+3. Each side shows this certificate and accepts no other one.
+
+TLS checks that who shows a certificate has its key. So each side knows that the
+other one knows the secret. The certificate does not say which machine it is, and
+no name of a machine is checked.
+
+Only TLS 1.3 is allowed: it has no old cipher to choose by mistake, and a secret
+that is found later does not open what was recorded. There are no resumed
+sessions. After the handshake of TLS, the older proof with HMAC still runs inside
+of it: it gives the role and the name of who connects.
+
+What was refused:
+
+- **The TLS plugin of the virtual machine** (`SqueakSSL`). On a Mac it reaches
+  TLS 1.2 at most and takes the certificate of a server from the keychain only. On
+  no system can it ask the other side for a certificate or refuse an old protocol,
+  and it tells only the name in a certificate, which anybody can copy.
+- **A pre-shared key of TLS.** It is made for this case, but OpenSSL then calls
+  back into the image during each handshake. That is fragile in an image with many
+  processes, and one that is copied while it runs.
+- **Files of the user**, with keys and certificates. They have to be made, copied
+  to each machine and renewed. The secret already says who may take part, and more
+  files would not say it better.
+
 ## Failures
 
 - A lost task runs again on another worker.

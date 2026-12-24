@@ -57,7 +57,8 @@ Class {
 		'codePrints',
 		'comparing',
 		'parentDirectory',
-		'aloneSince'
+		'aloneSince',
+		'joinEncrypts'
 	],
 	#classVars : [
 		'Running'
@@ -531,13 +532,35 @@ DsPool >> linesOf: aPath encoding: anEncoding skippingFirst: skipsFirst [
 
 { #category : 'settings' }
 DsPool >> listenOn: anAddress port: anInteger secret: aSecret [
-	"Let workers of other machines join, before I start. The address is one of this machine, as #[ 192 168 1 10 ] or '192.168.1.10', and '0.0.0.0' is all of them. Who knows the secret can run any code here and in the workers. What goes through the network can be read by who sees it: use a tunnel or a private network."
+	"Let workers of other machines join, before I start. The address is one of this machine, as #[ 192 168 1 10 ] or '192.168.1.10', and '0.0.0.0' is all of them. All that goes between the machines is encrypted, and both sides prove that they know the secret. Who knows it can run any code here and in the workers."
+
+	self
+		listenOn: anAddress
+		port: anInteger
+		secret: aSecret
+		encrypts: true
+]
+
+{ #category : 'private' }
+DsPool >> listenOn: anAddress port: anInteger secret: aSecret encrypts: aBoolean [
 
 	joinAddress := anAddress isString
 		               ifTrue: [ ((anAddress substrings: '.') collect: [ :each | each asInteger ]) asByteArray ]
 		               ifFalse: [ anAddress ].
 	joinPort := anInteger.
-	joinSecret := aSecret
+	joinSecret := aSecret.
+	joinEncrypts := aBoolean
+]
+
+{ #category : 'settings' }
+DsPool >> listenUnprotectedOn: anAddress port: anInteger secret: aSecret [
+	"As #listenOn:port:secret:, but nothing is encrypted: who sees the network can read the data and the code, and who can change what goes through it can run any code here. Only for a network that is protected in another way. The workers must be started with --unprotected."
+
+	self
+		listenOn: anAddress
+		port: anInteger
+		secret: aSecret
+		encrypts: false
 ]
 
 { #category : 'settings' }
@@ -642,11 +665,11 @@ DsPool >> open [
 { #category : 'private' }
 DsPool >> openForOtherMachines [
 
-	launcher dataAddress: joinAddress secret: joinSecret.
+	launcher dataAddress: joinAddress secret: joinSecret encrypts: joinEncrypts.
 	listeners add: (DsListener
 			 address: joinAddress
 			 port: joinPort
-			 secret: joinSecret
+			 handshake: (DsHandshake secret: joinSecret encrypts: joinEncrypts)
 			 do: [ :connection :role :name | self dispatch: [ self joined: connection as: role name: name ] ])
 ]
 
