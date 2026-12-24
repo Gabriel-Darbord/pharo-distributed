@@ -39,6 +39,7 @@ DsWindowsSystemTest >> testInsistWaitsForAnOpenFile [
 
 { #category : 'tests' }
 DsWindowsSystemTest >> testJobKnowsItsProcesses [
+	"Windows may start a console for the process. The job has it too."
 
 	| job process |
 	job := system groupOf: directory.
@@ -50,11 +51,12 @@ DsWindowsSystemTest >> testJobKnowsItsProcesses [
 		           arguments: #(  )
 		           log: directory / 'copy.log'
 		           group: job.
-	self assert: job processIds asArray equals: { process pid }.
+	self assertCollection: job processIds includesAll: { process pid }.
 	job close.
-	self assert: job processIds asArray equals: { process pid }.
+	self assertCollection: job processIds includesAll: { process pid }.
 	job endAbandoned.
-	self deny: process isRunning
+	self deny: process isRunning.
+	self assertEmpty: job processIds
 ]
 
 { #category : 'tests' }
