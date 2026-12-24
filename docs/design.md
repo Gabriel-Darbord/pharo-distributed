@@ -31,6 +31,12 @@ columns and is much faster. [Measurements](measurements.md) says how much.
 `DsBlockCheck` reads the code of each block before it leaves. A block that is
 right here and wrong there would be hard to find otherwise.
 
+A block shares the variables that its method assigns. A collection may be computed
+long after it was made, and a part of it once more when a worker is lost. So
+`DsBlockSnapshot` copies each block that a collection gets, with the values that the
+variables have at that moment. It copies no other object: a large table that a
+hundred collections use would then be there a hundred times.
+
 ## A job
 
 A collection is a node that knows the nodes before it. When a result is asked

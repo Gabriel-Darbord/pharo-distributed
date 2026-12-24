@@ -649,6 +649,40 @@ DsKeepingTest >> testUnion [
 	self assert: both asArray equals: (1 to: 200) asArray
 ]
 
+{ #category : 'tests - variables' }
+DsKeepingTest >> testVariableThatIsAssignedInEachRound [
+	"What a lost worker had is computed again with the value of its round."
+
+	| data next shift round |
+	data := (pool partition: (1 to: 1000) into: 4) keep.
+	round := 0.
+	[ round < 5 ] whileTrue: [
+			round := round + 1.
+			shift := round * 10.
+			next := (data collect: [ :each | each + shift ]) keep.
+			next size.
+			data drop.
+			data := next ].
+	self assert: data sum equals: 650500.
+	self killWorkerNamed: data kept records first holders first name.
+	self assert: data sum equals: 650500
+]
+
+{ #category : 'tests - variables' }
+DsKeepingTest >> testVariableThatIsAssignedLater [
+	"Whether the partitions have room or not."
+
+	#( 0 40000 100000000 ) do: [ :bytes |
+			| factor kept |
+			pool keptMemory: bytes.
+			factor := 1.
+			kept := ((pool partition: (1 to: 40000) into: 4) collect: [ :each | each * 0 + factor ]) keepInMemory.
+			self assert: kept sum equals: 40000.
+			factor := 2.
+			self assert: kept sum equals: 40000.
+			kept drop ]
+]
+
 { #category : 'helpers' }
 DsKeepingTest >> waitUntil: aBlock [
 

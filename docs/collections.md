@@ -82,6 +82,12 @@ Without a sort, `first:` answers some elements, not always the same.
 - **The blocks run in other images.** They read a copy of the variables around
   them. They cannot change them, and cannot use `self`, `super`, an instance
   variable or `^`. [Pools and tasks](tasks.md) says what can be sent.
+- **A collection takes the values of these variables when it is made**, not when a
+  job runs. You can assign the variable again, for example in the next round of a
+  loop: the collection does not change. Only the variables are copied, and not the
+  objects in them. So do not change such an object, as with `at:put:` or `add:`,
+  while you use the collection: a part that is computed later would see the
+  change. Make a new object.
 - **`reduceByKey:` is better than `groupByKey`** when a group is only summed or
   counted. It combines the values before they move, so that much less moves. All
   the values of one key of `groupByKey` must fit in the memory of a worker.
@@ -132,9 +138,10 @@ ranks := targets collectValues: [ :each | 1.0 ].
   reads both where they are. When only one of them is cut, only the other one
   moves.
 - Two cuts with a block are the same when the blocks come from the same place in the
-  code and use the same objects from outside. Two blocks with the same text at two
-  places are not the same: keep one in a variable, and give it to both. The block
-  must answer the same number for equal keys each time.
+  code, and their variables from outside had the same values when the cuts were made.
+  Two blocks with the same text at two places are not the same: keep one in a
+  variable, and give it to both. The block must answer the same number for equal keys
+  each time.
 
 `plan` says "nothing moves", or "with partitions that are cut in the same way", when
 no exchange is needed.

@@ -8,9 +8,10 @@ I refuse a block that
 - returns from its method with ^: the method is not running there;
 - assigns a variable defined outside of it: only the copy of the worker would change.
 
-A block may read the variables defined outside of it. The worker gets their values as they are when the block leaves.
+A block may read the variables defined outside of it. I answer a copy of the block, made by a DsBlockSnapshot, that has their values of now. What the method assigns later does not change it. So a collection takes the values when it is made, and a task when it is sent.
 
-I answer the block without what ties it to its method.
+The copy has nothing that ties it to its method.
+
 "
 Class {
 	#name : 'DsBlockCheck',
@@ -77,12 +78,15 @@ DsBlockCheck class >> textOf: aBlock [
 DsBlockCheck >> checked [
 	"Answer a block that can be sent, or signal DsNotSendable."
 
+	^ self checkedWith: DsBlockSnapshot new
+]
+
+{ #category : 'checking' }
+DsBlockCheck >> checkedWith: aSnapshot [
+	"As #checked. The snapshot knows the blocks that it has copied already."
+
 	self visit: (self class sourceNodeOf: block).
-	^ block outerContext ifNil: [ block ] ifNotNil: [
-			  block copy
-				  outerContext: nil;
-				  receiver: nil;
-				  yourself ]
+	^ aSnapshot copyOf: block
 ]
 
 { #category : 'private' }

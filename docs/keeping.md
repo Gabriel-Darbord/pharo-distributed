@@ -107,6 +107,10 @@ data := start keep.
 	data := next ]
 ```
 
+The step may read variables that the loop assigns. Each collection keeps the values
+of its own round. When the step needs an object that changes, such as the centers of
+a k-means, make a new object in each round.
+
 A round then takes the same time at the end as at the beginning. The history is
 still there, for the case that a worker is lost. With `keep`, a worker of the same
 machine leaves its files when it ends, but not what it had in memory. To compute

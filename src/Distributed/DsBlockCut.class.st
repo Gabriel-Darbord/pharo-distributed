@@ -3,9 +3,10 @@ I spread pairs by what a block of the user answers for the key, an integer, modu
 
 	DsBlockCut partitions: 8 block: [ :key | key // 1000 ]
 
-Two of us are equal when their blocks surely do the same: the same selector, or blocks from the same place in the code that know the same objects. Nobody can say that of blocks from two places.
+Two of us are equal when their blocks surely do the same: the same selector, or blocks from the same place in the code whose variables had the same values when each of us was made. Nobody can say that of blocks from two places.
 
-I hold the block without what ties it to its method. That method may hold the collection from which the user made this one, and all the history before it.
+I hold a copy of the block, with the values that its variables have when I am made, and without what ties it to its method. That method may hold the collection from which the user made this one, and all the history before it.
+
 "
 Class {
 	#name : 'DsBlockCut',
@@ -36,9 +37,9 @@ DsBlockCut >> = anObject [
 DsBlockCut >> doesTheSameAs: anotherFunction [
 	"A block that a program meets again is another object, with the same code."
 
-	(function isBlock and: [ anotherFunction isBlock ]) ifFalse: [ ^ function = anotherFunction ].
-	function compiledBlock == anotherFunction compiledBlock ifFalse: [ ^ false ].
-	^ (1 to: function numCopiedValues) allSatisfy: [ :index | (function at: index) == (anotherFunction at: index) ]
+	^ (function isBlock and: [ anotherFunction isBlock ])
+		  ifTrue: [ DsBlockSnapshot new does: function theSameAs: anotherFunction ]
+		  ifFalse: [ function = anotherFunction ]
 ]
 
 { #category : 'accessing' }

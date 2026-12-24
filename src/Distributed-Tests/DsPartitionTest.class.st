@@ -158,6 +158,19 @@ DsPartitionTest >> testEqualCuts [
 	self assert: (DsBlockCut partitions: 4 block: #abs) equals: (DsBlockCut partitions: 4 block: #abs)
 ]
 
+{ #category : 'tests - cut' }
+DsPartitionTest >> testEqualCutsOfAVariableThatIsAssigned [
+	"The values count that the variables had when the cut was made."
+
+	| width cuts |
+	cuts := #( 1 10 1 ) collect: [ :each |
+			        width := each.
+			        DsBlockCut partitions: 4 block: [ :key | key // width ] ].
+	self deny: cuts first equals: cuts second.
+	self assert: cuts first equals: cuts third.
+	self assert: cuts first hash equals: cuts third hash
+]
+
 { #category : 'tests - count' }
 DsPartitionTest >> testFewer [
 	"Neighbours are put together."
@@ -218,6 +231,23 @@ DsPartitionTest >> testJoinOfAJoin [
 	joined := (left join: (self others partitionedByKey: 4)) join: left.
 	self assert: joined asBag equals: ((self pairs join: self others) join: self pairs) asBag.
 	self assert: (self stagesOf: joined) equals: 3
+]
+
+{ #category : 'tests - join' }
+DsPartitionTest >> testJoinOfCutsWithAVariableThatIsAssigned [
+	"The two were cut with another width, so their pairs have to move."
+
+	| width pairs |
+	pairs := (1 to: 100) collect: [ :each | each -> each ].
+	#( keep saved yourself ) do: [ :way |
+			| parts |
+			parts := #( 1 10 ) collect: [ :each |
+					         | part |
+					         width := each.
+					         part := ((pool partition: pairs) partitionedByKey: [ :key | key // width ] into: 4) perform: way.
+					         part size.
+					         part ].
+			self assert: (parts first join: parts second) size equals: 100 ]
 ]
 
 { #category : 'tests - join' }
