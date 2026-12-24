@@ -125,7 +125,7 @@ DsMachineTest >> tearDown [
 DsMachineTest >> testExchangeThroughTheNetwork [
 
 	self startWorkers: 2.
-	self assert: (pool workers collect: [ :each | each storage ]) asSet size equals: 2.
+	self assert: (pool workers collect: [ :each | each storage ] as: Set) size equals: 2.
 	self assertSums: self sumsByKey.
 	self assert: ((pool partition: (1 to: 1000)) sorted: [ :a :b | a > b ]) asArray equals: (1000 to: 1 by: -1) asArray.
 	self assertEmpty: pool lostWorkers
@@ -137,9 +137,9 @@ DsMachineTest >> testFilesGoWithTheJobAndTheWorker [
 	self startWorkers: 2.
 	self assertSums: self sumsByKey.
 	self waitUntil: [
-		(directory directories flatCollect: [ :each | each directories select: [ :job | job basename beginsWith: 'job-' ] ]) isEmpty ].
+		directory directories allSatisfy: [ :each | each directories noneSatisfy: [ :job | job basename beginsWith: 'job-' ] ] ].
 	pool stop.
-	self waitUntil: [ (directory directories select: [ :each | each basename beginsWith: 'pharo-distributed-' ]) isEmpty ].
+	self waitUntil: [ directory directories noneSatisfy: [ :each | each basename beginsWith: 'pharo-distributed-' ] ].
 	self waitUntil: [ processes noneSatisfy: [ :each | each isRunning ] ]
 ]
 

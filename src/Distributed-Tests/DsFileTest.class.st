@@ -261,7 +261,7 @@ DsFileTest >> testWriteAndRead [
 	lines := (1 to: 50) collect: [ :each | self wideLines second , each printString ].
 	files := (pool partition: lines into: 3) writeLinesTo: directory / 'out'.
 	self
-		assert: (files files collect: [ :each | each basename ]) asSortedCollection asArray
+		assert: (files files collect: [ :each | each basename ] as: Array) sort
 		equals: #( 'part-00001.txt' 'part-00002.txt' 'part-00003.txt' ).
 	self assert: (pool linesOf: files) asArray equals: lines
 ]

@@ -221,7 +221,7 @@ DsExchangeTest >> testHashSpreadsFollowingIntegers [
 
 	| writer counts |
 	writer := DsHashWriter in: self newRun partitions: 10.
-	counts := ((1 to: 10000) collect: [ :each | writer indexOf: each ]) asBag.
+	counts := (1 to: 10000) collect: [ :each | writer indexOf: each ] as: Bag.
 	1 to: 10 do: [ :each | self assert: ((counts occurrencesOf: each) between: 800 and: 1200) ]
 ]
 
@@ -290,7 +290,7 @@ DsExchangeTest >> testKeysOfOnePartitionAreElsewhereInTheNextLevel [
 	| first second used |
 	first := DsHashWriter in: self newRun partitions: 16 level: 0.
 	second := DsHashWriter in: self newRun partitions: 16 level: 1.
-	used := ((1 to: 10000) select: [ :each | (first indexOf: each) = 5 ]) collect: [ :each | second indexOf: each ].
+	used := (1 to: 10000) select: [ :each | (first indexOf: each) = 5 ] thenCollect: [ :each | second indexOf: each ].
 	self assert: used asSet size equals: 16
 ]
 
