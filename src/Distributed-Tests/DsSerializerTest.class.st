@@ -4,6 +4,10 @@ I test that what DsSerializer writes, by columns or with Fuel, is read as it was
 Class {
 	#name : 'DsSerializerTest',
 	#superclass : 'TestCase',
+	#instVars : [
+		'readers',
+		'mostReaders'
+	],
 	#category : 'Distributed-Tests-Sending',
 	#package : 'Distributed-Tests',
 	#tag : 'Sending'
@@ -23,6 +27,16 @@ DsSerializerTest >> assertComesBack: anObject [
 DsSerializerTest >> copyOf: anObject [
 
 	^ DsSerializer objectFrom: (DsSerializer bytesOf: anObject)
+]
+
+{ #category : 'private' }
+DsSerializerTest >> sourceNode [
+	"I stand for a block here, and count the processes that ask for its source at once."
+
+	readers := readers + 1.
+	mostReaders := mostReaders max: readers.
+	2 milliSeconds wait.
+	readers := readers - 1
 ]
 
 { #category : 'tests' }
@@ -126,6 +140,21 @@ DsSerializerTest >> testMixedKinds [
 			(1 -> 2).
 			(3 / 4).
 			$c }
+]
+
+{ #category : 'tests' }
+DsSerializerTest >> testOneProcessAtATimeReadsTheSourceOfABlock [
+	"The blocks of a method share a syntax tree, which the compiler completes at the first question. Two processes that asked at once got errors of the compiler."
+
+	| done |
+	readers := mostReaders := 0.
+	done := Semaphore new.
+	5 timesRepeat: [
+			[
+				DsBlockCheck sourceNodeOf: self.
+				done signal ] fork ].
+	5 timesRepeat: [ self deny: (done waitTimeoutSeconds: 10) ].
+	self assert: mostReaders equals: 1
 ]
 
 { #category : 'tests' }

@@ -19,10 +19,27 @@ Class {
 		'block',
 		'declared'
 	],
+	#classVars : [
+		'Lock'
+	],
 	#category : 'Distributed-Sending',
 	#package : 'Distributed',
 	#tag : 'Sending'
 }
+
+{ #category : 'private' }
+DsBlockCheck class >> forgetSession [
+	"A process of the image that was saved or copied may have held the lock."
+
+	Lock := Mutex new
+]
+
+{ #category : 'class initialization' }
+DsBlockCheck class >> initialize [
+
+	SessionManager default registerUserClassNamed: self name.
+	self forgetSession
+]
 
 { #category : 'instance creation' }
 DsBlockCheck class >> on: aBlock [
@@ -32,11 +49,24 @@ DsBlockCheck class >> on: aBlock [
 		  yourself
 ]
 
+{ #category : 'accessing' }
+DsBlockCheck class >> sourceNodeOf: aBlock [
+	"One process at a time. The blocks of a method share its syntax tree, which finds its blocks with the help of a compiled form. The compiler makes that form at the first question, and fails when a second process asks meanwhile."
+
+	^ Lock critical: [ aBlock sourceNode ]
+]
+
+{ #category : 'system startup' }
+DsBlockCheck class >> startUp: isStarting [
+
+	isStarting ifTrue: [ self forgetSession ]
+]
+
 { #category : 'printing' }
 DsBlockCheck class >> textOf: aBlock [
 	"Answer the source of the block on one line, or its beginning."
 
-	^ (' ' join: (aBlock sourceNode formattedCode substrings: {
+	^ (' ' join: ((self sourceNodeOf: aBlock) formattedCode substrings: {
 				    Character cr.
 				    Character lf.
 				    Character tab.
@@ -47,7 +77,7 @@ DsBlockCheck class >> textOf: aBlock [
 DsBlockCheck >> checked [
 	"Answer a block that can be sent, or signal DsNotSendable."
 
-	self visit: block sourceNode.
+	self visit: (self class sourceNodeOf: block).
 	^ block outerContext ifNil: [ block ] ifNotNil: [
 			  block copy
 				  outerContext: nil;

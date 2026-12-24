@@ -74,6 +74,8 @@ DsImageCopy >> runInCopy [
 		[
 			self leaveProcesses.
 			DsPool forgetRunning.
+			DsOpenSSL forgetSession.
+			DsBlockCheck forgetSession.
 			self startSession.
 			action value ]
 			on: Error
