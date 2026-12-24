@@ -177,7 +177,7 @@ DsKillCheck >> secondsToEndAfterKilling [
 		  (self waitAtMost: 60 until: [ (self runningOf: pids) isEmpty and: [ where exists not ] ]) ifTrue: [
 			  Time millisecondClockValue - start / 1000.0 ] ] ensure: [
 			  driver ifNotNil: [ driver kill ].
-			  directory ensureDeleteAll ]
+			  DsSystem current insist: [ directory ensureDeleteAll ] ]
 ]
 
 { #category : 'initialization' }
