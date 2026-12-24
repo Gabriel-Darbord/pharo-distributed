@@ -52,6 +52,15 @@ DsKeptNode >> hasFixedOrder [
 	^ input hasFixedOrder
 ]
 
+{ #category : 'initialization' }
+DsKeptNode >> keep: aKept partitions: anInteger [
+	"When nobody holds me any more, nothing of it stays."
+
+	kept := aKept.
+	count := anInteger.
+	self finalizationRegistry add: self finalizer: aKept
+]
+
 { #category : 'accessing' }
 DsKeptNode >> kept [
 
@@ -87,7 +96,5 @@ DsKeptNode >> reader [
 DsKeptNode >> setInput: aNode kept: aKept [
 
 	input := aNode.
-	kept := aKept.
-	count := aNode partitionCount.
-	self finalizationRegistry add: self finalizer: aKept
+	self keep: aKept partitions: aNode partitionCount
 ]

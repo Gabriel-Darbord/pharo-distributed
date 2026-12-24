@@ -69,6 +69,22 @@ DsJob >> advance: aStage [
 					^ self advance: aStage ] ]
 ]
 
+{ #category : 'private' }
+DsJob >> bringTo: aSaved with: aFetcher [
+	"Answer whether all the partitions are there."
+
+	finalStage results doWithIndex: [ :each :index |
+			(aSaved has: index) ifFalse: [
+					| stored |
+					stored := each value.
+					(pool bring: stored to: (aSaved fileFor: index) with: aFetcher)
+						ifTrue: [ aSaved add: (stored in: pool storage path: (aSaved fileFor: index) fullName) at: index ]
+						ifFalse: [
+								finalStage forget: stored storage path: stored path.
+								finalStage hasLostTooMuch ifTrue: [ DsError signal: 'The pool cannot read what the workers write: ' , stored storage ] ] ] ].
+	^ aSaved isComplete
+]
+
 { #category : 'operations' }
 DsJob >> cancel [
 	"Stop the job from another process. The one that waits for it gets a DsCancelled."
@@ -311,6 +327,20 @@ DsJob >> run [
 	^ self execute: [
 			  self complete: finalStage.
 			  finalStage values ]
+]
+
+{ #category : 'running' }
+DsJob >> saveIn: aSaved [
+	"Bring the files that the tasks of the last stage wrote to the pool. A worker may be lost before its file is here: then its task runs again."
+
+	self execute: [
+			| fetcher |
+			fetcher := pool newDataFetcher.
+			[
+				[
+					self complete: finalStage.
+					aSaved partitionCount: finalStage results size.
+					self bringTo: aSaved with: fetcher ] whileFalse ] ensure: [ fetcher close ] ]
 ]
 
 { #category : 'accessing' }

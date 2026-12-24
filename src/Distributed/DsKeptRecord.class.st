@@ -97,6 +97,15 @@ DsKeptRecord >> part [
 	^ part
 ]
 
+{ #category : 'changing' }
+DsKeptRecord >> part: aPart [
+	"All of the partition is in a file."
+
+	part := aPart.
+	rows := aPart rows.
+	bytes := aPart bytes
+]
+
 { #category : 'reading' }
 DsKeptRecord >> pieceFor: aPlacement [
 	"Answer how a task reads the partition, and add the places where it should run. Answer nil when it has gone."

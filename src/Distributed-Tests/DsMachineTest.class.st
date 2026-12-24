@@ -238,6 +238,23 @@ DsMachineTest >> testPoolDoesNotStartWithoutEncryption [
 ]
 
 { #category : 'tests' }
+DsMachineTest >> testSavedOfOtherMachines [
+	"The files come to the pool, and the pool gives them: no worker of this machine is there to do it."
+
+	| saved |
+	self startWorkers: 2.
+	saved := self sumsByKey saved.
+	self assertSums: saved.
+	processes do: [ :each | each kill ].
+	self waitUntil: [ pool workers isEmpty ].
+	self joinWith: secret after: [ ].
+	self assertSums: saved.
+	self assert: pool newestJob stages size equals: 1.
+	saved drop.
+	self assertEmpty: (pool directory directories select: [ :each | each basename beginsWith: 'kept-' ])
+]
+
+{ #category : 'tests' }
 DsMachineTest >> testUnprotectedOnBothSides [
 	"For who asks for it by name."
 

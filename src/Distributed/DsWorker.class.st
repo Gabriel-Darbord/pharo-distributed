@@ -298,14 +298,8 @@ DsWorker >> openConnection [
 
 { #category : 'private - pool' }
 DsWorker >> places: aDictionary [
-	"A place without an address is on the machine of the pool."
 
-	fetcher ifNil: [ ^ self ].
-	fetcher places: (aDictionary collect: [ :all |
-				 all collect: [ :each |
-						 {
-							 (each first ifNil: [ self dataHost ]).
-							 each second } ] ])
+	fetcher ifNotNil: [ fetcher places: aDictionary poolHost: self dataHost ]
 ]
 
 { #category : 'private - pool' }

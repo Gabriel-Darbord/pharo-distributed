@@ -23,6 +23,12 @@ DsPart class >> storage: aStorage path: aPath extents: aCollection [
 ]
 
 { #category : 'accessing' }
+DsPart >> bytes [
+
+	^ extents inject: 0 into: [ :sum :each | sum + each second ]
+]
+
+{ #category : 'accessing' }
 DsPart >> extents [
 
 	^ extents

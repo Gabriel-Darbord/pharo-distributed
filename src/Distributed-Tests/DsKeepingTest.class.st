@@ -191,6 +191,20 @@ DsKeepingTest >> testLaterJobsDoNotComputeAgain [
 	self assertEmpty: self keptDirectories
 ]
 
+{ #category : 'tests - saved' }
+DsKeepingTest >> testLongHistory [
+	"Each round is made from the one before. Without a cut, the last round would know all the others."
+
+	| pairs |
+	pairs := (self numbers collect: [ :each | each \\ 10 -> each ]) saved.
+	1 to: 30 do: [ :round |
+			pairs := (pairs collect: [ :each | each key + 1 \\ 10 -> each value ]) reduceByKey: [ :a :b | a + b ].
+			round \\ 10 = 0 ifTrue: [ pairs := pairs saved ] ].
+	self assert: pairs values sum equals: 5050.
+	self assert: pool newestJob stages size equals: 1.
+	self assert: self computedCount equals: 5
+]
+
 { #category : 'tests' }
 DsKeepingTest >> testLostFile [
 
@@ -337,6 +351,121 @@ DsKeepingTest >> testRoomForSome [
 				       ifFalse: [ products keepInMemory ] ].
 	5 timesRepeat: [ all doWithIndex: [ :each :factor | self assert: each sum equals: 5050 * factor ] ].
 	self assert: self computedCount > 20
+]
+
+{ #category : 'tests - saved' }
+DsKeepingTest >> testSaved [
+
+	| saved |
+	saved := self numbers saved.
+	self assert: self computedCount equals: 5.
+	2 timesRepeat: [ self assert: saved asArray equals: (1 to: 100) asArray ].
+	self assert: pool newestJob stages size equals: 1.
+	self assert: saved partitionCount equals: 5.
+	self assert: saved kept diskBytes > 0.
+	self assert: self computedCount equals: 5.
+	self assert: self keptDirectories size equals: 1
+]
+
+{ #category : 'tests - saved' }
+DsKeepingTest >> testSavedFileThatIsGone [
+
+	| saved |
+	saved := self numbers saved.
+	self keptDirectories first files first ensureDelete.
+	self
+		should: [ saved sum ]
+		raise: DsError
+		whoseDescriptionIncludes: 'are gone'
+		description: 'It says why'
+]
+
+{ #category : 'tests - saved' }
+DsKeepingTest >> testSavedGoesWhenNobodyHoldsIt [
+
+	| sum |
+	sum := (self numbers saved collect: [ :each | each * 2 ]) sum.
+	self assert: sum equals: 10100.
+	self waitUntil: [
+			Smalltalk garbageCollect.
+			pool kept isEmpty and: [ self keptDirectories isEmpty ] ]
+]
+
+{ #category : 'tests - saved' }
+DsKeepingTest >> testSavedGoesWithThePool [
+
+	| saved |
+	saved := self numbers saved.
+	pool stop.
+	self deny: pool directory exists.
+	pool start.
+	self
+		should: [ saved sum ]
+		raise: DsError
+		whoseDescriptionIncludes: 'are gone'
+		description: 'It says why'
+]
+
+{ #category : 'tests - saved' }
+DsKeepingTest >> testSavedKeepsTheCut [
+
+	| saved |
+	saved := ((self numbers collect: [ :each | each \\ 13 -> each ]) partitionedByKey: 20) saved.
+	self assert: saved partitionCount equals: 20.
+	self assert: (saved reduceByKey: [ :a :b | a + b ]) values sum equals: 5050.
+	self assert: pool newestJob stages size equals: 1
+]
+
+{ #category : 'tests - saved' }
+DsKeepingTest >> testSavedOfASort [
+	"It may have fewer partitions than it said."
+
+	| saved |
+	saved := (self numbers sorted: [ :a :b | a > b ]) saved.
+	self assert: saved asArray equals: (100 to: 1 by: -1) asArray.
+	self assert: (saved first: 3) equals: #( 100 99 98 )
+]
+
+{ #category : 'tests - saved' }
+DsKeepingTest >> testSavedOfNothing [
+
+	| saved |
+	saved := (self numbers select: [ :each | each > 1000 ]) saved.
+	self assertEmpty: saved asArray.
+	self assert: saved partitionCount equals: 5
+]
+
+{ #category : 'tests - saved' }
+DsKeepingTest >> testSavedStaysWithoutWorkers [
+
+	| saved |
+	saved := self numbers saved.
+	pool workers do: [ :each | self killWorkerNamed: each name ].
+	self assert: saved sum equals: 5050.
+	self assert: self computedCount equals: 5
+]
+
+{ #category : 'tests - saved' }
+DsKeepingTest >> testSavedThatFailsLeavesNothing [
+
+	self should: [ (self numbers collect: [ :each | 1 / (each - 50) ]) saved ] raise: DsRemoteError.
+	self waitUntil: [ self keptDirectories isEmpty ].
+	self assertEmpty: pool kept
+]
+
+{ #category : 'tests - saved' }
+DsKeepingTest >> testSavedThatWasDropped [
+
+	| saved |
+	saved := self numbers saved.
+	saved drop.
+	self waitUntil: [ self keptDirectories isEmpty and: [ pool kept isEmpty ] ].
+	self deny: saved isKept.
+	self
+		should: [ saved sum ]
+		raise: DsError
+		whoseDescriptionIncludes: 'were dropped'
+		description: 'It says why'
 ]
 
 { #category : 'tests' }

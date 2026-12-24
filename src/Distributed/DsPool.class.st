@@ -61,7 +61,8 @@ Class {
 		'joinEncrypts',
 		'kept',
 		'keptMemory',
-		'codeNumber'
+		'codeNumber',
+		'dataServer'
 	],
 	#classVars : [
 		'Running'
@@ -193,6 +194,22 @@ DsPool >> assign [
 					waiting removeAt: index.
 					self give: task to: worker.
 					worker isFree ifFalse: [ free remove: worker ] ] ]
+]
+
+{ #category : 'saving' }
+DsPool >> bring: aStored to: aFile with: aFetcher [
+	"Have the file of a task on this machine. Answer whether that worked: the worker that wrote it may be gone."
+
+	aStored path ifNil: [ ^ true ].
+	aStored storage = self storage ifFalse: [
+			aFetcher places: (self ask: [ self places ]) poolHost: launcher localHost.
+			^ aFetcher
+				  copy: aStored path
+				  of: aStored storage
+				  size: aStored bytes
+				  to: aFile ].
+	aStored path asFileReference moveTo: aFile.
+	^ true
 ]
 
 { #category : 'tasks' }
@@ -551,6 +568,12 @@ DsPool >> jobs [
 	^ jobs copy
 ]
 
+{ #category : 'private' }
+DsPool >> joinHandshake [
+
+	^ DsHandshake secret: joinSecret encrypts: joinEncrypts
+]
+
 { #category : 'accessing' }
 DsPool >> joinPort [
 	"The port where the workers of other machines connect, or nil."
@@ -716,6 +739,13 @@ DsPool >> memoryLimit: bytes [
 	memoryLimit := bytes
 ]
 
+{ #category : 'saving' }
+DsPool >> newDataFetcher [
+	"It reads the files that workers of other machines wrote."
+
+	^ DsDataFetcher handshake: (joinSecret ifNotNil: [ self joinHandshake ]) name: 'pool'
+]
+
 { #category : 'private - dispatcher' }
 DsPool >> newId [
 
@@ -759,14 +789,19 @@ DsPool >> open [
 
 { #category : 'private' }
 DsPool >> openForOtherMachines [
-	"The workers of this machine let those of the others read what they have."
+	"The workers of this machine let those of the others read what they have. So do I, for what was saved: there may be no worker on this machine."
 
 	launcher dataAddress: joinAddress secret: joinSecret encrypts: joinEncrypts.
 	listeners add: (DsListener
 			 address: joinAddress
 			 port: joinPort
-			 handshake: (DsHandshake secret: joinSecret encrypts: joinEncrypts)
-			 do: [ :connection :role :name | self dispatch: [ self joined: connection as: role name: name ] ])
+			 handshake: self joinHandshake
+			 do: [ :connection :role :name | self dispatch: [ self joined: connection as: role name: name ] ]).
+	dataServer := DsDataServer
+		              storage: directory
+		              address: joinAddress
+		              port: 0
+		              handshake: self joinHandshake
 ]
 
 { #category : 'collections' }
@@ -813,6 +848,23 @@ DsPool >> pieceSizeFor: byteCount [
 	"Enough pieces to share the work, none so small that starting its task costs more than reading it, none so large that it fills a worker."
 
 	^ (byteCount // ((workers size max: workerCount) * 4 max: 1) max: 1024 * 1024) min: 32 * 1024 * 1024
+]
+
+{ #category : 'private - workers' }
+DsPool >> places [
+	"Answer from whom the workers get the files of each storage, and what one worker keeps in memory: an address and a port, or several."
+
+	| places |
+	places := Dictionary new.
+	workers do: [ :each |
+			each place ifNotNil: [ :place |
+					(places at: each storage ifAbsentPut: [ OrderedCollection new ]) add: place.
+					places at: each keptPlace put: { place } ] ].
+	dataServer ifNotNil: [
+			(places at: self storage ifAbsentPut: [ OrderedCollection new ]) add: {
+					nil.
+					dataServer port } ].
+	^ places collect: [ :each | each asArray ]
 ]
 
 { #category : 'accessing' }
@@ -968,15 +1020,9 @@ DsPool >> secondAttempts [
 
 { #category : 'private - workers' }
 DsPool >> sendPlaces [
-	"Tell all the workers from whom they get the files of each storage, and what one worker keeps in memory."
 
-	| places bytes |
-	places := Dictionary new.
-	workers do: [ :each |
-			each place ifNotNil: [ :place |
-					(places at: each storage ifAbsentPut: [ OrderedCollection new ]) add: place.
-					places at: each keptPlace put: { place } ] ].
-	bytes := DsSerializer bytesOf: (places collect: [ :each | each asArray ]).
+	| bytes |
+	bytes := DsSerializer bytesOf: self places.
 	workers do: [ :each | each send: #places id: 0 bytes: bytes ]
 ]
 
@@ -1044,7 +1090,9 @@ DsPool >> stopProcesses [
 		ticker.
 		dispatcher } do: [ :each | each ifNotNil: [ each terminate ] ].
 	poller ifNotNil: [ poller stop ].
-	listeners do: [ :each | each stop ]
+	listeners do: [ :each | each stop ].
+	dataServer ifNotNil: [ dataServer stop ].
+	dataServer := nil
 ]
 
 { #category : 'private - workers' }
@@ -1058,6 +1106,13 @@ DsPool >> stopTooLong: anAttempt [
 							  task timeLimit humanReadablePrintString });
 			 yourself).
 	task attempts do: [ :each | each stop ]
+]
+
+{ #category : 'saving' }
+DsPool >> storage [
+	"The name of my directory, as the workers of this machine call their storage."
+
+	^ directory fullName
 ]
 
 { #category : 'settings' }

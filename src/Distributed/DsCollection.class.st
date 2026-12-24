@@ -512,6 +512,19 @@ DsCollection >> rightJoin: aCollection [
 	^ self join: aCollection as: 'rightJoin:' reader: (DsJoinReader keepsLeft: false keepsRight: true)
 ]
 
+{ #category : 'keeping' }
+DsCollection >> saved [
+	"Compute my elements now and write them to files of the pool. Answer a collection that reads them, and that does not know how they were made. So nothing is ever computed again, a lost worker loses nothing of it, and the collections before me can go.
+	A program that makes each collection from the one before sends me from time to time: otherwise the history of the last one grows with each round, and one lost worker can make all of it run again.
+	The files go with #drop, when nobody holds the collection any more, or with the pool."
+
+	| saved |
+	saved := DsSaved pool: pool label: node label.
+	[ (self jobFor: DsSaveOutput new) saveIn: saved ] ifCurtailed: [ saved drop ].
+	pool addKept: saved.
+	^ self class pool: pool node: (DsSavedNode saved: saved cut: node cut)
+]
+
 { #category : 'enumerating' }
 DsCollection >> select: aBlock [
 
