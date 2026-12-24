@@ -30,7 +30,7 @@ pool := DsPool new
   [kept results](keeping.md).
 - `storageIn:` chooses the directory for the files of the workers. By default it
   is that of the system for temporary files. On some machines that one is small
-  or in memory.
+  or in memory. On Windows its path [must not be too long](windows.md).
 - `imageFile:` starts the workers from another image than yours. It must have
   the library and the same code. This is useful when your image holds much data
   that the workers do not need.

@@ -3,6 +3,10 @@
 This page is for those who change the library, or who want to know why it does
 what it does. The comment of each class says more.
 
+`DsSystem` is what the library needs from the operating system: processes, private
+directories, random bytes, libraries, ports. It has a form for Unix, one for macOS and
+one for Windows. No other class asks which system it is on.
+
 ## A worker
 
 A worker is a copy of the running image. `DsImageCopy` writes the copy to a file
@@ -176,6 +180,37 @@ What was refused:
 - A worker that loses its pool ends itself, and removes the directory of the
   pool. If all of them were killed at once, the next pool on the machine removes
   it.
+
+### When the image of a pool is killed on Windows
+
+On Unix each worker sees that its pool is gone, and the last file goes with the last
+of them, because an open file can be deleted. On Windows it cannot. One worker that
+hangs would keep its files, and with them the directory.
+
+So the workers of a pool are in one job object of Windows (`DsWindowsJob`). It knows
+its processes, with those that a task started. Each worker watches the pool. The first
+one that finds it dead ends all the others, then removes the directory, then ends
+itself. When all of them hang, the next pool on the machine finds the job by its name,
+and does the same.
+
+Three designs were compared. The image of a pool with four busy workers was killed 100
+times for each, and what was left was counted three seconds later. Then the same was
+done with one of the four workers suspended:
+
+| Design | processes left | files left | processes left, one hangs | files left, one hangs |
+| --- | ---: | ---: | ---: | ---: |
+| Windows ends the job with the image of the pool | 0 | 779 | 0 | 1593 |
+| Each worker watches the pool and ends itself | 28 | 49 | 151 | 196 |
+| Both: a worker watches, and ends the others through the job | 0 | 0 | 0 | 0 |
+
+In the first design nobody is left to remove the files. In the second the workers get
+in the way of each other when they remove them. With the third, all was gone after
+62 ms in the median, and 93 ms at most.
+
+What the library deletes or renames on Windows may be open for a moment more, in a
+process that has just ended or in a scanner for viruses. `DsSystem>>insist:` tries again
+for some seconds. A kept file that another worker still reads is removed after a later
+task.
 
 A partition must give the same elements when it is computed again, or the job can
 mix two versions of it. A block that asks for a random number or for the time

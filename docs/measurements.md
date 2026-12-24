@@ -162,6 +162,29 @@ The results are right
 A sort writes sorted runs in any case, so it has nothing more to write when the
 memory is short. The memory of a worker is what the operating system counts.
 
+## On Windows
+
+The same measures on two machines that GitHub rents for its workflows, one with Linux
+and one with Windows Server. Both have four virtual processors, and Pharo 14. The first
+line does not use the library: it says how much slower Pharo itself is on the second
+machine. Medians, in milliseconds:
+
+| Work | Linux | Windows | times slower |
+| --- | ---: | ---: | ---: |
+| Plain loop: fill a `Dictionary` 2000000 times | 535 | 762 | 1.4 |
+| Start 4 workers, and stop them | 221 | 312 | 1.4 |
+| 1000 tasks that do nothing, one after the other | 398 | 1167 | 2.9 |
+| Exchange of numbers: sum 4000000 numbers by 1000000 keys, 4 workers | 1022 | 1195 | 1.2 |
+| Exchange of texts: sort 1000000 texts of 100 characters, 4 workers | 1678 | 2156 | 1.3 |
+| Sort 1 GB with 2 workers of 256 MB | 19243 | 27892 | 1.4 |
+
+Only the small tasks are slower than the machine explains. A task that does nothing
+takes 1.2 ms there, and 0.4 ms on Linux. The time goes in the virtual machine: each time
+that an image waits for a socket on Windows, it starts a thread for this, and ends it
+afterwards. A round trip between two sockets of one image, without the library, took
+0.45 ms on a computer where a program in Python needed 0.04 ms. The library cannot
+change it, and a task of a tenth of a second does not notice it.
+
 ## What a worker and sending cost
 
 To measure again:
