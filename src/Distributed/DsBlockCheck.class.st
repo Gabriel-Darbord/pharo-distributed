@@ -75,18 +75,17 @@ DsBlockCheck class >> textOf: aBlock [
 ]
 
 { #category : 'checking' }
-DsBlockCheck >> checked [
-	"Answer a block that can be sent, or signal DsNotSendable."
+DsBlockCheck >> check [
+	"Signal DsNotSendable when the block would do something else in another image."
 
-	^ self checkedWith: DsBlockSnapshot new
+	self visit: (self class sourceNodeOf: block)
 ]
 
 { #category : 'checking' }
-DsBlockCheck >> checkedWith: aSnapshot [
-	"As #checked. The snapshot knows the blocks that it has copied already."
+DsBlockCheck >> checked [
+	"Answer a block that can be sent, or signal DsNotSendable."
 
-	self visit: (self class sourceNodeOf: block).
-	^ aSnapshot copyOf: block
+	^ DsBlockSnapshot new copyOf: block
 ]
 
 { #category : 'private' }

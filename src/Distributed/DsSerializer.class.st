@@ -90,10 +90,10 @@ DsSerializer >> fuelBytesOf: anObject [
 
 	| stream snapshot |
 	stream := DsByteStream on: (ByteArray new: 1000).
-	snapshot := DsBlockSnapshot new copiesCode: false.
+	snapshot := DsBlockSnapshot new.
 	FLSerializer new
 		environment: (DsGlobals on: self class environment);
-		when: [ :object | self isReplaced: object ] substituteBy: [ :aBlock | (DsBlockCheck on: aBlock) checkedWith: snapshot ];
+		when: [ :object | self isReplaced: object ] substituteBy: [ :aBlock | snapshot copyOf: aBlock ];
 		object: anObject;
 		onStream: stream;
 		serialize.

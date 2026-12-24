@@ -37,6 +37,10 @@ long after it was made, and a part of it once more when a worker is lost. So
 variables have at that moment. It copies no other object: a large table that a
 hundred collections use would then be there a hundred times.
 
+A block of a Playground is in a method that no class has, which holds each variable
+that the Playground made, for example the pool. `DsBlockSnapshot` compiles the source
+of such a block alone, so that only the variables that it reads travel with it.
+
 ## A job
 
 A collection is a node that knows the nodes before it. When a result is asked

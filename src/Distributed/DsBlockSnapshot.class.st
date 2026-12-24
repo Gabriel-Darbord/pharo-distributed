@@ -6,9 +6,13 @@ I copy a block, with the values that the variables around it have now. A block d
 	factor := 2.
 	copy value: 10.	""10""
 
-The compiler puts the variables that a block shares with its method in an array, and the block holds the array. I make a new array, with only the variables that the block reads: the others may hold much that nobody needs, or something that cannot be sent. A variable that a Playground made, because nobody declared it, is a literal of the code. Then I copy the code too, unless the block is sent at once: with `copiesCode: false`.
+I refuse a block that means something else in another image, as DsBlockCheck does.
 
-A block that is in a variable is copied in the same way. Any other object is not copied: when it changes, my copy sees it.
+The compiler puts the variables that a block shares with its method in an array, and the block holds the array. I make a new array, with only the variables that the block reads: the others may hold much that nobody needs, or something that cannot be sent.
+
+The method of a Playground is in no class, so it would have to travel with its block. And it holds each variable that nobody declared, for example the pool. So I compile the source of such a block again, alone in a method, with the variables from outside as temporary variables that the copy holds.
+
+A block that is in a variable is copied in the same way, and so are the blocks of a sort function. Any other object is not copied: when it changes, my copy sees it.
 
 I also say whether two copies do the same.
 
@@ -18,86 +22,79 @@ Class {
 	#superclass : 'Object',
 	#instVars : [
 		'copies',
-		'compared',
-		'copiesCode'
+		'compared'
 	],
 	#category : 'Distributed-Sending',
 	#package : 'Distributed',
 	#tag : 'Sending'
 }
 
-{ #category : 'private - code' }
-DsBlockSnapshot >> codeOf: aBlock [
-	"Answer a copy of its code, where the variables that a Playground made keep the value that they have now. It is in a copy of the code around it, because the source of a block is found through its place there."
+{ #category : 'private - playground' }
+DsBlockSnapshot >> copyAloneOf: aBlock [
+	"The variables from outside are never assigned in the new method, so the block holds each of them by itself."
 
-	| code |
-	code := self copyCode: aBlock compiledBlock.
-	self put: code atThePlaceOf: aBlock compiledBlock.
-	^ code
-]
-
-{ #category : 'accessing' }
-DsBlockSnapshot >> copiesCode: aBoolean [
-	"Whether I keep the values of the variables that a Playground made. Sending a block takes them in any case."
-
-	copiesCode := aBoolean
-]
-
-{ #category : 'private - code' }
-DsBlockSnapshot >> copyCode: aCompiledBlock [
-
-	| copy |
-	copy := aCompiledBlock copy.
-	aCompiledBlock literals doWithIndex: [ :each :index |
-			(self isOfAPlayground: each) ifTrue: [
-				copy literalAt: index put: (WorkspaceVariable key: each name value: (self valueOf: each value)) ].
-			(self innerCodeIn: each) ifNotNil: [ :code | self put: (self copyCode: code) in: copy at: index ] ].
+	| values method copy |
+	values := self valuesAround: aBlock.
+	method := aBlock compiledBlock method methodClass compiler
+		          source: (String streamContents: [ :stream |
+						           stream
+							           nextPutAll: self selectorOfAlone;
+							           nextPutAll: ' | '.
+						           values keys sorted do: [ :each |
+								           stream
+									           nextPutAll: each;
+									           space ].
+						           stream
+							           nextPutAll: '| ^ ';
+							           nextPutAll: (DsBlockCheck sourceNodeOf: aBlock) sourceCode ]);
+		          compile.
+	copy := self looseCopyOf: (method valueWithReceiver: nil arguments: #(  )).
+	self know: copy of: aBlock.
+	self variablesHeldBy: copy do: [ :each :position | copy at: position put: (self valueOf: (values at: each name asSymbol)) ].
 	^ copy
 ]
 
 { #category : 'copying' }
 DsBlockSnapshot >> copyOf: aBlock [
-	"A block may call itself, through a variable that holds it. So its copy is known before its variables are copied, and a copy is its own copy."
+	"Signal DsNotSendable when a worker could not run it. A block may call itself, through a variable that holds it. So its copy is known before its variables are copied, and a copy is its own copy."
 
-	| copy readsLiterals |
+	| method |
 	copies at: aBlock ifPresent: [ :known | ^ known ].
-	readsLiterals := copiesCode and: [ self sharesLiterals: aBlock compiledBlock ].
-	(readsLiterals or: [ aBlock numCopiedValues > 0 or: [ aBlock outerContext isNotNil ] ]) ifFalse: [ ^ aBlock ].
-	copy := self looseCopyOf: aBlock.
-	copies
-		at: aBlock put: copy;
-		at: copy put: copy.
-	self copyVariablesOf: aBlock to: copy.
-	readsLiterals ifTrue: [ copy compiledBlock: (self codeOf: aBlock) ].
-	^ copy
+	(DsBlockCheck on: aBlock) check.
+	method := aBlock compiledBlock method.
+	(method isInstalled or: [ self isAlone: method ]) ifFalse: [ ^ self copyAloneOf: aBlock ].
+	(aBlock numCopiedValues = 0 and: [ aBlock outerContext isNil ]) ifTrue: [ ^ aBlock ].
+	^ self copyVariablesOf: aBlock to: (self looseCopyOf: aBlock)
 ]
 
 { #category : 'private' }
 DsBlockSnapshot >> copyVariablesOf: aBlock to: aCopy [
 
 	| shared |
-	aBlock numCopiedValues = 0 ifTrue: [ ^ self ].
+	self know: aCopy of: aBlock.
+	aBlock numCopiedValues = 0 ifTrue: [ ^ aCopy ].
 	shared := self sharedVariablesOf: aBlock.
 	1 to: aBlock numCopiedValues do: [ :position |
 			| value |
 			value := aBlock at: position.
 			aCopy at: position put: (shared
 					 at: position
-					 ifPresent: [ :indexes |
+					 ifPresent: [ :variables |
 							 | values |
 							 values := Array new: value size.
-							 indexes do: [ :index | values at: index put: (self valueOf: (value at: index)) ].
+							 variables do: [ :variable | values at: variable index put: (self valueOf: (value at: variable index)) ].
 							 values ]
-					 ifAbsent: [ self valueOf: value ]) ]
+					 ifAbsent: [ self valueOf: value ]) ].
+	^ aCopy
 ]
 
 { #category : 'comparing' }
 DsBlockSnapshot >> does: aBlock theSameAs: anotherBlock [
-	"Whether two copies surely do the same: they are from the same place in the code, and their variables hold the same objects, or blocks that do the same."
+	"Whether two copies surely do the same: they have the same code, and their variables hold the same objects, or blocks that do the same."
 
 	| shared |
 	(aBlock == anotherBlock or: [ (compared at: aBlock ifAbsent: [ nil ]) == anotherBlock ]) ifTrue: [ ^ true ].
-	aBlock compiledBlock == anotherBlock compiledBlock ifFalse: [ ^ false ].
+	(self isCodeOf: aBlock theSameAs: anotherBlock) ifFalse: [ ^ false ].
 	aBlock numCopiedValues = 0 ifTrue: [ ^ true ].
 	compared at: aBlock put: anotherBlock.
 	shared := self sharedVariablesOf: aBlock.
@@ -107,8 +104,20 @@ DsBlockSnapshot >> does: aBlock theSameAs: anotherBlock [
 			  other := anotherBlock at: position.
 			  shared
 				  at: position
-				  ifPresent: [ :indexes | indexes allSatisfy: [ :index | self is: (value at: index) theSameAs: (other at: index) ] ]
+				  ifPresent: [ :variables |
+				  variables allSatisfy: [ :variable | self is: (value at: variable index) theSameAs: (other at: variable index) ] ]
 				  ifAbsent: [ self is: value theSameAs: other ] ]
+]
+
+{ #category : 'comparing' }
+DsBlockSnapshot >> hashOf: aBlock [
+	"The same for blocks that do the same."
+
+	| code |
+	code := aBlock compiledBlock.
+	^ (self isAllOfItsMethod: code)
+		  ifTrue: [ code method sourceCode hash ]
+		  ifFalse: [ code identityHash ]
 ]
 
 { #category : 'private' }
@@ -123,30 +132,63 @@ DsBlockSnapshot >> initialize [
 
 	super initialize.
 	copies := IdentityDictionary new.
-	compared := IdentityDictionary new.
-	copiesCode := true
-]
-
-{ #category : 'private - code' }
-DsBlockSnapshot >> innerCodeIn: aLiteral [
-	"Answer the code of the block that this literal is, or nil. A block that needs nothing from outside is there itself, and not only its code."
-
-	(self holdsBlock: aLiteral) ifTrue: [ ^ aLiteral compiledBlock ].
-	(aLiteral isKindOf: CompiledBlock) ifTrue: [ ^ aLiteral ].
-	^ nil
+	compared := IdentityDictionary new
 ]
 
 { #category : 'comparing' }
 DsBlockSnapshot >> is: aValue theSameAs: anotherValue [
 
+	| parts others |
 	aValue == anotherValue ifTrue: [ ^ true ].
-	^ (self holdsBlock: aValue) and: [ (self holdsBlock: anotherValue) and: [ self does: aValue theSameAs: anotherValue ] ]
+	aValue class == anotherValue class ifFalse: [ ^ false ].
+	(self holdsBlock: aValue) ifTrue: [ ^ self does: aValue theSameAs: anotherValue ].
+	(aValue isKindOf: SortFunction) ifFalse: [ ^ false ].
+	parts := aValue distributedParts.
+	others := anotherValue distributedParts.
+	^ (1 to: parts size) allSatisfy: [ :index | self is: (parts at: index) theSameAs: (others at: index) ]
 ]
 
-{ #category : 'private - code' }
-DsBlockSnapshot >> isOfAPlayground: aLiteral [
+{ #category : 'comparing' }
+DsBlockSnapshot >> isAllOfItsMethod: aCompiledBlock [
+	"Not for a block inside of the block of a Playground."
 
-	^ (aLiteral isKindOf: WorkspaceVariable) or: [ aLiteral isKindOf: AdditionalBinding ]
+	^ aCompiledBlock outerCode == aCompiledBlock method and: [ self isAlone: aCompiledBlock method ]
+]
+
+{ #category : 'private - playground' }
+DsBlockSnapshot >> isAlone: aMethod [
+
+	^ aMethod selector = self selectorOfAlone
+]
+
+{ #category : 'comparing' }
+DsBlockSnapshot >> isCodeOf: aBlock theSameAs: anotherBlock [
+	"From the same place in the code. Two blocks of a Playground have a method each: there the same source counts, which reads the same variables."
+
+	| code other |
+	code := aBlock compiledBlock.
+	other := anotherBlock compiledBlock.
+	code == other ifTrue: [ ^ true ].
+	^ (self isAllOfItsMethod: code) and: [
+			  (self isAllOfItsMethod: other) and: [
+				  code method methodClass == other method methodClass and: [ code method sourceCode = other method sourceCode ] ] ]
+]
+
+{ #category : 'private - playground' }
+DsBlockSnapshot >> isMade: aVariable [
+	"Whether a tool made it, such as a Playground or a debugger, and no class or environment knows it."
+
+	^ ((aVariable isKindOf: LocalVariable) or: [
+			   aVariable isGlobalVariable or: [
+				   aVariable isClassVariable or: [ aVariable isUndeclaredVariable or: [ aVariable isPseudoVariable ] ] ] ]) not
+]
+
+{ #category : 'private' }
+DsBlockSnapshot >> know: aCopy of: aBlock [
+
+	copies
+		at: aBlock put: aCopy;
+		at: aCopy put: aCopy
 ]
 
 { #category : 'private' }
@@ -160,65 +202,64 @@ DsBlockSnapshot >> looseCopyOf: aBlock [
 				  yourself ]
 ]
 
-{ #category : 'private - code' }
-DsBlockSnapshot >> put: aCopy atThePlaceOf: aCompiledCode [
+{ #category : 'private - playground' }
+DsBlockSnapshot >> selectorOfAlone [
+	"Of the method that has nothing but a block of a Playground."
 
-	| outer outerCopy |
-	aCompiledCode isCompiledMethod ifTrue: [ ^ self ].
-	outer := aCompiledCode outerCode.
-	outerCopy := outer copy.
-	outer literals doWithIndex: [ :each :index |
-		(self innerCodeIn: each) == aCompiledCode ifTrue: [ self put: aCopy in: outerCopy at: index ] ].
-	self put: outerCopy atThePlaceOf: outer
-]
-
-{ #category : 'private - code' }
-DsBlockSnapshot >> put: innerCode in: aCompiledCode at: index [
-
-	| literal |
-	innerCode outerCode: aCompiledCode.
-	literal := aCompiledCode literalAt: index.
-	aCompiledCode literalAt: index put: ((self holdsBlock: literal)
-			 ifTrue: [
-					 literal copy
-						 compiledBlock: innerCode;
-						 yourself ]
-			 ifFalse: [ innerCode ])
+	^ #blockOfAPlayground
 ]
 
 { #category : 'private' }
 DsBlockSnapshot >> sharedVariablesOf: aBlock [
-	"The block holds values, one after the other, and arrays of the variables that it shares. Answer the positions of these arrays, each with the indexes of the variables in it that the block reads."
+	"The block holds values, one after the other, and arrays of the variables that it shares. Answer the positions of these arrays, each with the variables in it that the block reads."
 
-	| node positions shared |
-	node := DsBlockCheck sourceNodeOf: aBlock.
+	| positions shared |
 	positions := Dictionary new.
-	node scope copiedVars do: [ :each |
-			(each isStoringTempVector and: [ each originalVar scope ~~ node scope ]) ifTrue: [
-				positions at: each name put: each index - aBlock numArgs ] ].
+	self variablesHeldBy: aBlock do: [ :each :position | each isStoringTempVector ifTrue: [ positions at: each name put: position ] ].
 	shared := Dictionary new.
 	positions do: [ :position | shared at: position put: Set new ].
 	positions ifNotEmpty: [
-			node variableNodes do: [ :each |
+			(DsBlockCheck sourceNodeOf: aBlock) variableNodes do: [ :each |
 					| variable |
 					variable := each variable.
-					(variable isLocalVariable and: [ variable isTempVectorTemp ]) ifTrue: [
-						positions at: variable vectorName ifPresent: [ :position | (shared at: position) add: variable index ] ] ] ].
+					((variable isKindOf: LocalVariable) and: [ variable isTempVectorTemp ]) ifTrue: [
+						positions at: variable vectorName ifPresent: [ :position | (shared at: position) add: variable ] ] ] ].
 	^ shared
-]
-
-{ #category : 'private - code' }
-DsBlockSnapshot >> sharesLiterals: aCompiledCode [
-	"Whether it reads variables that a Playground made."
-
-	^ aCompiledCode literals anySatisfy: [ :each |
-		  (self isOfAPlayground: each) or: [ (self innerCodeIn: each) ifNil: [ false ] ifNotNil: [ :code | self sharesLiterals: code ] ] ]
 ]
 
 { #category : 'private' }
 DsBlockSnapshot >> valueOf: aValue [
 
-	^ (self holdsBlock: aValue)
-		  ifTrue: [ self copyOf: aValue ]
-		  ifFalse: [ aValue ]
+	(self holdsBlock: aValue) ifTrue: [ ^ self copyOf: aValue ].
+	(aValue isKindOf: SortFunction) ifTrue: [ ^ aValue distributedCopy: [ :each | self valueOf: each ] ].
+	^ aValue
+]
+
+{ #category : 'private - playground' }
+DsBlockSnapshot >> valuesAround: aBlock [
+	"Answer the values of the variables from outside that the block reads, by name: those that the method declares, and those that the Playground made, which the code itself knows."
+
+	| values shared |
+	values := Dictionary new.
+	shared := self sharedVariablesOf: aBlock.
+	self variablesHeldBy: aBlock do: [ :each :position |
+			| held |
+			held := aBlock at: position.
+			shared
+				at: position
+				ifPresent: [ :variables | variables do: [ :variable | values at: variable name asSymbol put: (held at: variable index) ] ]
+				ifAbsent: [ values at: each name asSymbol put: held ] ].
+	(DsBlockCheck sourceNodeOf: aBlock) variableNodes do: [ :each |
+		(self isMade: each variable) ifTrue: [ values at: each name asSymbol put: each variable read ] ].
+	^ values
+]
+
+{ #category : 'private' }
+DsBlockSnapshot >> variablesHeldBy: aBlock do: aTwoArgumentBlock [
+	"The variables from outside that the block holds, each with its position in the block. The compiler lists some of the block's own there too."
+
+	| scope |
+	scope := (DsBlockCheck sourceNodeOf: aBlock) scope.
+	scope copiedVars do: [ :each |
+		each originalVar scope == scope ifFalse: [ aTwoArgumentBlock value: each value: each index - aBlock numArgs ] ]
 ]

@@ -289,6 +289,15 @@ DsPartitionTest >> testJoinWithTheSameBlock [
 ]
 
 { #category : 'tests - join' }
+DsPartitionTest >> testJoinWithTheSameBlockOfAPlayground [
+	"The block reads a variable that nobody declared."
+
+	| block |
+	block := DsTestPlayground new evaluate: 'width := 3. [ :key | key // width ]'.
+	self assertJoinsOf: (self pairs partitionedByKey: block into: 4) with: (self others partitionedByKey: block into: 4) stages: 3
+]
+
+{ #category : 'tests - join' }
 DsPartitionTest >> testJoinWithTheSameCodeAndOtherObjects [
 	"The block of a loop is another one in each round."
 

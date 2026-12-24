@@ -135,6 +135,27 @@ DsKeepingTest >> testDropWhenNobodyHoldsTheCollection [
 			pool kept isEmpty and: [ self keptDirectories isEmpty ] ]
 ]
 
+{ #category : 'tests - playground' }
+DsKeepingTest >> testExampleInAPlayground [
+	"The one of the documentation: nobody declares its variables, and one of them is the pool."
+
+	| playground file |
+	file := pool directory / 'points.csv'.
+	file writeStreamDo: [ :stream |
+			#( '1,2' '-3,4' '5,6' ) do: [ :each |
+					stream
+						nextPutAll: each;
+						lf ] ].
+	playground := DsTestPlayground new.
+	(playground bindingOf: 'pool') value: pool.
+	(playground bindingOf: 'file') value: file.
+	self assert: (playground evaluate: '(pool submit: [ 5 factorial ]) value') equals: 120.
+	playground evaluate: 'points := ((pool csv: file) collect: [ :row | row collect: [ :each | each asNumber ] ]) keep'.
+	self assert: (playground evaluate: 'points size') equals: 3.
+	self assert: (playground evaluate: 'points count: [ :each | each first > 0 ]') equals: 2.
+	playground evaluate: 'points drop'
+]
+
 { #category : 'tests' }
 DsKeepingTest >> testFewerPartitionsOfWhatIsKept [
 
@@ -604,6 +625,23 @@ DsKeepingTest >> testSavedThatWasDropped [
 		raise: DsError
 		whoseDescriptionIncludes: 'were dropped'
 		description: 'It says why'
+]
+
+{ #category : 'tests - variables' }
+DsKeepingTest >> testSortFunctionWithAVariableThatIsAssigned [
+	"The ranges of the partitions were chosen for the old value."
+
+	| sign numbers sorted |
+	numbers := (1 to: 10000) asArray.
+	{
+		[ :each | each * sign ] ascending.
+		[ :each | each * sign ] } do: [ :function |
+			sign := 1.
+			sorted := ((pool partition: numbers into: 4) sorted: function) keepInMemory.
+			self assert: sorted asArray equals: numbers.
+			sign := -1.
+			self killWorkerNamed: sorted kept records first holders first name.
+			self assert: sorted asArray equals: numbers ]
 ]
 
 { #category : 'tests' }
