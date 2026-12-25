@@ -135,15 +135,13 @@ DsWindowsSystemTest >> testPortTakenOnAnotherAddress [
 
 { #category : 'tests' }
 DsWindowsSystemTest >> testVirtualMachineOfAWorkerLeavesNoLog [
-	"That of Pharo 13 writes one at each start, in the directory for temporary files."
+	"That of Pharo 13 writes one at each start, in the directory for temporary files. The one of this image may have some of other processes, whose numbers Windows gives again: so the pool gets a directory without any."
 
-	| pool pids |
-	pool := DsPool workers: 2.
-	[
-		pool waitForWorkers: 2 within: 30 seconds.
-		pids := pool workers collect: [ :each | each process pid ] as: Array ] ensure: [ pool stop ].
-	self assert: pids size equals: 2.
-	pids do: [ :each | self deny: (FileLocator temp / ('pharo-{1}.log' format: { each })) exists ]
+	OSEnvironment current setEnv: 'TMP' value: directory fullName during: [
+			DsPool workers: 2 do: [ :pool |
+					self assert: pool directory parent equals: directory.
+					pool waitForWorkers: 2 within: 30 seconds ] ].
+	self assertEmpty: (directory files select: [ :each | each basename beginsWith: 'pharo-' ])
 ]
 
 { #category : 'tests' }
