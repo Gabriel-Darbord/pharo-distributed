@@ -49,8 +49,9 @@ reach the port.
 
 It is OpenSSL, version 3 or 1.1. On macOS, Pharo brings it. On Linux, the library
 takes OpenSSL 3 of the system, which the system keeps up to date, or else the one
-that Pharo brings. `DsOpenSSL version` says which one it is. When there is none, a
-pool that waits for other machines does not start.
+that Pharo brings. On Windows, Pharo brings it too. If it does not, the library takes
+one that was installed. `DsOpenSSL version` says which one it is. When there is none, a
+pool that waits for other machines does not start, and the error says what to install.
 
 ### Without protection
 
@@ -87,6 +88,10 @@ pool waitForWorkers: 4 within: 1 minute
 The address is one of this machine. `'0.0.0.0'` is all of them. Only IPv4
 addresses work. `workerCount: 0` is allowed: then all the workers are on other
 machines.
+
+When another program has the port already, the pool does not start. On Windows this is
+also so when only one of the two listens on all addresses. There, the
+[firewall](windows.md) must let Pharo listen.
 
 The pool and each worker on its machine also open a free port, where the workers of
 the other machines read their files. These ports are protected in the same way, and

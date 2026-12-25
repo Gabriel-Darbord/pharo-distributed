@@ -225,11 +225,11 @@ DsWorkerProxy >> peakMemory [
 
 { #category : 'accessing' }
 DsWorkerProxy >> place [
-	"The address and the port where others read what the worker wrote, or nil. Without an address it is on this machine: each worker knows how to reach it."
+	"The address and the port where others read what the worker wrote, or nil: it tells the port when both its connections are there. Without an address it is on this machine: each worker knows how to reach it."
 
-	| address |
-	address := (self isLocal or: [ receiving remoteAddress first = 127 ]) ifFalse: [ receiving remoteAddress ].
 	^ (self descriptionAt: #dataPort) ifNotNil: [ :port |
+			  | address |
+			  address := (self isLocal or: [ receiving remoteAddress first = 127 ]) ifFalse: [ receiving remoteAddress ].
 			  {
 				  address.
 				  port } ]

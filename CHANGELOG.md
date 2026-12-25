@@ -28,3 +28,7 @@
   of a job names a stage where one task has much more data than the others.
 - A faster exchange by key: records are combined, written and read in about a third
   of the time.
+- Pools on Windows, with the same messages and the same answers as on macOS and
+  Linux. When the image of a pool is killed there, the workers end each other and
+  remove the files. [Windows](docs/windows.md) says what is different.
+- When a pool cannot listen on a port, the error names the port and the reason.

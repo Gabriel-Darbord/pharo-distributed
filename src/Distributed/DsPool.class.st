@@ -209,7 +209,7 @@ DsPool >> bring: aStored to: aFile with: aFetcher [
 				  of: aStored storage
 				  size: aStored bytes
 				  to: aFile ].
-	aStored path asFileReference moveTo: aFile.
+	DsSystem current insist: [ aStored path asFileReference moveTo: aFile ].
 	^ true
 ]
 
@@ -820,7 +820,9 @@ DsPool >> open [
 		            memory: memoryLimit
 		            port: listeners first port
 		            secret: secret.
-	launcher imageFile: imageFile.
+	launcher
+		imageFile: imageFile;
+		open.
 	joinSecret ifNotNil: [ self openForOtherMachines ].
 	events := AtomicSharedQueue new.
 	lastTick := Time millisecondClockValue.
@@ -1006,9 +1008,9 @@ DsPool >> removeFilesOf: aJob [
 	name := aJob directoryName.
 	files := directory / name.
 	self dispatch: [ workers do: [ :each | each isLocal ifFalse: [ each send: #clean id: 0 bytes: name utf8Encoded ] ] ].
-	[ files ensureDeleteAll ]
+	[ DsSystem current insist: [ files ensureDeleteAll ] ]
 		on: Error
-		do: [ :error | self dispatch: [ files ensureDeleteAll ] ]
+		do: [ :error | self dispatch: [ self tryToRemove: files ] ]
 ]
 
 { #category : 'private - code' }
@@ -1135,7 +1137,8 @@ DsPool >> stop [
 	self waitForEndOf: processes.
 	self failAll: 'The pool was stopped'.
 	workers := OrderedCollection new.
-	directory ensureDeleteAll
+	launcher close.
+	DsSystem current removeWithOpenFiles: directory
 ]
 
 { #category : 'private' }
@@ -1244,6 +1247,14 @@ DsPool >> tickForever [
 	[
 		500 milliSeconds wait.
 		self dispatch: [ self tick ] ] repeat
+]
+
+{ #category : 'private' }
+DsPool >> tryToRemove: aDirectory [
+
+	[ aDirectory ensureDeleteAll ]
+		on: Error
+		do: [ :error | "A task still has a file open: it goes when I stop" ]
 ]
 
 { #category : 'private' }

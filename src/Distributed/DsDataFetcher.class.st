@@ -104,19 +104,20 @@ DsDataFetcher >> connectionTo: aPlace [
 DsDataFetcher >> copy: aPath of: aStorage size: size to: aFile [
 	"Bring a file in pieces, so that it need not fit in the memory. Answer whether all of it came."
 
-	| position |
+	| position stream |
 	position := 0.
-	aFile binaryWriteStreamDo: [ :stream |
-			[ position < size ] whileTrue: [
-					| bytes |
-					bytes := self
-						         read: aPath
-						         of: aStorage
-						         from: position
-						         size: (size - position min: 1024 * 1024).
-					(bytes isNil or: [ bytes isEmpty ]) ifTrue: [ ^ false ].
-					stream nextPutAll: bytes.
-					position := position + bytes size ] ].
+	[
+		DsRun open: [ stream := aFile binaryWriteStream ].
+		[ position < size ] whileTrue: [
+				| bytes |
+				bytes := self
+					         read: aPath
+					         of: aStorage
+					         from: position
+					         size: (size - position min: 1024 * 1024).
+				(bytes isNil or: [ bytes isEmpty ]) ifTrue: [ ^ false ].
+				stream nextPutAll: bytes.
+				position := position + bytes size ] ] ensure: [ stream ifNotNil: [ stream close ] ].
 	^ true
 ]
 

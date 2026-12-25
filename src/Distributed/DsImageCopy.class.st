@@ -68,6 +68,16 @@ DsImageCopy >> leaveProcesses [
 ]
 
 { #category : 'private - in the copy' }
+DsImageCopy >> leaveSourceFiles [
+	"The files of the sources and of the changes belong to the image that was copied. A copy that starts would open or create its own, which several cannot do at the same moment, and which only one could write on Windows. Pharo 13 has no class that stands for having none."
+
+	self class environment
+		at: #NoSourcesManager
+		ifPresent: [ :class | (self class environment at: #SourcesManager) current: class new ]
+		ifAbsent: [ self class environment at: #SourceFiles put: (self class environment at: #SourceFileArray) new ]
+]
+
+{ #category : 'private - in the copy' }
 DsImageCopy >> runInCopy [
 
 	[
@@ -77,6 +87,7 @@ DsImageCopy >> runInCopy [
 			DsOpenSSL forgetSession.
 			DsBlockCheck forgetSession.
 			self startSession.
+			DsSystem current copyHasStarted.
 			action value ]
 			on: Error
 			do: [ :error | DsWorker print: error ] ] ensure: [ Smalltalk quitPrimitive ]
@@ -111,7 +122,9 @@ DsImageCopy >> startSession [
 	SessionManager default installSession: (DsWorkerSession new
 			 manager: SessionManager default;
 			 yourself).
-	self leaveChangeLog.
+	self
+		leaveChangeLog;
+		leaveSourceFiles.
 	SessionManager default currentSession start: true
 ]
 
@@ -120,17 +133,5 @@ DsImageCopy >> write [
 	"Write the copy and answer its file. The image is stopped while the virtual machine writes, and at no other moment."
 
 	self snapshot ifTrue: [ self beginInCopy ].
-	self writeSourceFiles.
 	^ file
-]
-
-{ #category : 'writing' }
-DsImageCopy >> writeSourceFiles [
-	"From Pharo 14 on, an image that starts creates the files for its changes and its sources when it finds none, and fails when another image creates them at the same moment. Several workers start from one copy at once: so the files are there before them."
-
-	(SourceFile includesSelector: #ensureSourceFileCreated) ifFalse: [ ^ self ].
-	{
-		(file basenameWithoutExtension , '.changes').
-		PharoFilesOpener default sourcesName asFileReference basename } do: [ :name |
-		(SourceFile lookupFileNamed: name potentialLocations: { file parent }) ensureSourceFileCreated ]
 ]

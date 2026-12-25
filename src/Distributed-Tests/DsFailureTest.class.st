@@ -81,7 +81,7 @@ DsFailureTest >> tearDown [
 DsFailureTest >> testKilledWorkerAfterTheExchange [
 
 	| kill |
-	kill := self firstIn: marks do: [ DsLibC uniqueInstance kill: DsLibC uniqueInstance processId ].
+	kill := self firstIn: marks do: [ DsSystem current kill: DsSystem current processId ].
 	self assertSums: ((self sums: [ :each |  ]) collect: [ :each |
 				 kill value.
 				 each ]).
@@ -92,7 +92,7 @@ DsFailureTest >> testKilledWorkerAfterTheExchange [
 DsFailureTest >> testKilledWorkerBeforeTheExchange [
 
 	| kill |
-	kill := self firstIn: marks do: [ DsLibC uniqueInstance kill: DsLibC uniqueInstance processId ].
+	kill := self firstIn: marks do: [ DsSystem current kill: DsSystem current processId ].
 	self assertSums: (self sums: [ :each | each = 500 ifTrue: [ kill value ] ]).
 	self assert: pool lostWorkers size equals: 1
 ]
@@ -110,13 +110,20 @@ DsFailureTest >> testLateTaskRunsElsewhere [
 
 { #category : 'tests' }
 DsFailureTest >> testLostFileIsMadeAgain [
-	"The first task after the exchange removes what the tasks before it wrote."
+	"The first task after the exchange removes what the tasks before it wrote, except the one file that the other worker may read: Windows does not remove that one. The other worker waits, so that tasks are left that need the files."
 
-	| directory remove |
+	| directory isRemoved remove |
 	directory := pool directory.
-	remove := self firstIn: marks do: [ (directory / 'job-1') files do: [ :each | each ensureDelete ] ].
+	isRemoved := marks / 'removed'.
+	remove := self firstIn: marks do: [
+			          (directory / 'job-1') files do: [ :each |
+					          [ each ensureDelete ]
+						          on: FileException
+						          do: [ :error | "The other files are enough" ] ].
+			          isRemoved ensureCreateDirectory ].
 	self assertSums: ((self sums: [ :each |  ]) collectPartitions: [ :all |
 				 remove value.
+				 [ isRemoved exists ] whileFalse: [ 10 milliSeconds wait ].
 				 all ]).
 	self assert: pool jobs last stages first losses > 0
 ]
@@ -125,7 +132,7 @@ DsFailureTest >> testLostFileIsMadeAgain [
 DsFailureTest >> testTaskThatEndsEachWorkerStopsTheJob [
 
 	| error |
-	error := [ (self sums: [ :each | each = 500 ifTrue: [ DsLibC uniqueInstance kill: DsLibC uniqueInstance processId ] ]) asArray ]
+	error := [ (self sums: [ :each | each = 500 ifTrue: [ DsSystem current kill: DsSystem current processId ] ]) asArray ]
 		         on: DsError
 		         do: [ :each | each ].
 	self assert: error class equals: DsWorkersLost.

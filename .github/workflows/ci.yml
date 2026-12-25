@@ -37,13 +37,34 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         timeout-minutes: 15
 
+  # Windows starts processes, removes files and opens sockets in its own way, so
+  # the library has code of its own for it. One version is enough for that: the
+  # rest is the same as in the jobs above.
+  windows:
+    needs: changes
+    if: needs.changes.outputs.pharo == 'true'
+    runs-on: windows-latest
+    name: Pharo64-14 on Windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hpi-swa/setup-smalltalkCI@bd371622e26479466c994aa017a562df71b26957 # 1.6.4
+        with:
+          smalltalk-image: Pharo64-14
+      # The scripts that fetch Pharo call it, and the runner does not have it.
+      - run: choco install unzip --version 6.0 --yes --no-progress
+      - run: smalltalkci -s Pharo64-14
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        timeout-minutes: 20
+
   # The one check to require: it passes when every job above passed, or was
   # skipped because the change touches nothing it reads. A skipped matrix job
   # reports under its unexpanded name, so requiring the matrix's own names
   # would wait forever.
   gate:
     name: All jobs passed
-    needs: [changes, build]
+    needs: [changes, build, windows]
     if: always()
     runs-on: ubuntu-latest
     steps:

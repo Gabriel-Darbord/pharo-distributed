@@ -74,6 +74,21 @@ DsKeptStoreTest >> testDiscardedFileGoesWhenNoTaskReadsIt [
 ]
 
 { #category : 'tests' }
+DsKeptStoreTest >> testDiscardedFileGoesWhenNobodyReadsIt [
+	"The one who reads it is another worker, so its task may end after mine."
+
+	| file stream |
+	self writeFileOf: 1 index: 1.
+	file := (store pieceOf: 1 index: 1) part path asFileReference.
+	stream := file binaryReadStream.
+	[
+		store discardFile: file fullName.
+		store taskEnded ] ensure: [ stream close ].
+	store taskEnded.
+	self deny: file exists
+]
+
+{ #category : 'tests' }
 DsKeptStoreTest >> testDropLeavesNothing [
 
 	self keep: 1 index: 1 bytes: 60.
@@ -84,6 +99,20 @@ DsKeptStoreTest >> testDropLeavesNothing [
 	self deny: (directory / 'kept-1') exists.
 	self assert: store bytes equals: 0.
 	self assert: (store dataOf: 2 index: 1) isNil
+]
+
+{ #category : 'tests' }
+DsKeptStoreTest >> testDroppedGoesWhenNobodyReadsIt [
+	"On Windows a file stays while somebody reads it. On the other systems it goes at once."
+
+	| stream |
+	self writeFileOf: 1 index: 1.
+	stream := (directory / 'kept-1') files first binaryReadStream.
+	[
+		store drop: 1.
+		store taskEnded ] ensure: [ stream close ].
+	store taskEnded.
+	self deny: (directory / 'kept-1') exists
 ]
 
 { #category : 'tests' }

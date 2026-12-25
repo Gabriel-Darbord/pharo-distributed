@@ -24,7 +24,8 @@ Class {
 		'needsAll'
 	],
 	#classVars : [
-		'FileNumber'
+		'FileNumber',
+		'Opening'
 	],
 	#category : 'Distributed-Jobs',
 	#package : 'Distributed',
@@ -44,6 +45,47 @@ DsRun class >> directory: aDirectory memory: aMemory [
 DsRun class >> nextFileNumber [
 
 	^ FileNumber := (FileNumber ifNil: [ 0 ]) + 1
+]
+
+{ #category : 'operations' }
+DsRun class >> open: aBlock [
+	"Evaluate a block that opens a file and remembers its stream. #terminate: does not end the process meanwhile: nobody could close the file then, and on Windows it could not be removed. A process that is already ending does not wait: it may be the one for which #terminate: waits."
+
+	^ Processor activeProcess isTerminating
+		  ifTrue: [ aBlock value ]
+		  ifFalse: [ self opening critical: aBlock ]
+]
+
+{ #category : 'private' }
+DsRun class >> opening [
+
+	^ Opening ifNil: [ Opening := Mutex new ]
+]
+
+{ #category : 'class initialization' }
+DsRun class >> reset [
+	"The image may be a copy of one where a process was opening a file. That process does not run here."
+
+	Opening := Mutex new
+]
+
+{ #category : 'operations' }
+DsRun class >> suspend: aProcess [
+	"Stop a process that runs a task for good, without the end that it would have, but not while it opens a file: see #terminate:. A file of Hadoop may take long to open, and is not on this machine: so wait for a second at most."
+
+	| isDone |
+	isDone := Semaphore new.
+	[
+		self opening critical: [ aProcess suspend ].
+		isDone signal ] forkNamed: 'Stopping a task'.
+	(isDone waitTimeoutMilliseconds: 1000) ifTrue: [ aProcess suspend ]
+]
+
+{ #category : 'operations' }
+DsRun class >> terminate: aProcess [
+	"End a process that runs a task, but not while it opens a file."
+
+	self opening critical: [ aProcess terminate ]
 ]
 
 { #category : 'operations' }
@@ -79,10 +121,14 @@ DsRun >> chunksOf: parts do: aBlock [
 
 { #category : 'operations' }
 DsRun >> close: anObject [
-	"Close now what would be closed at the end."
+	"Close now what would be closed at the end. I forget it only when it is closed: a task that is cancelled meanwhile closes it at the end."
 
-	closers remove: anObject ifAbsent: [ ].
-	anObject close
+	[ anObject close ]
+		on: Error
+		do: [ :error |
+				closers remove: anObject ifAbsent: [ ].
+				error pass ].
+	closers remove: anObject ifAbsent: [ ]
 ]
 
 { #category : 'operations' }
@@ -204,7 +250,7 @@ DsRun >> newFile [
 	self ensureDirectory.
 	^ self temporary: directory / ('{1}-{2}-{3}' format: {
 				   name.
-				   DsLibC uniqueInstance processId.
+				   DsSystem current processId.
 				   self class nextFileNumber })
 ]
 

@@ -1,0 +1,2 @@
+# Pharo on Windows writes its files with the line ends of Windows. In the repository they are always the same.
+* text=auto eol=lf

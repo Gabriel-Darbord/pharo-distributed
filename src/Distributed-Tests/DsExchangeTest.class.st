@@ -186,6 +186,53 @@ DsExchangeTest >> tearDown [
 ]
 
 { #category : 'tests' }
+DsExchangeTest >> testCancelledWhileItClosesAFile [
+	"What was not closed yet is closed when the task ends."
+
+	| run file isClosing isClosed process |
+	run := self newRun.
+	isClosing := Semaphore new.
+	isClosed := false.
+	file := MockObject new.
+	file on: #close verify: [
+			isClosing signal.
+			Semaphore new wait ].
+	file on: #close verify: [ isClosed := true ].
+	process := [
+		           run execute: [
+				           run closeAtEnd: file.
+				           run close: file ] ] fork.
+	isClosing wait.
+	process terminate.
+	self assert: isClosed
+]
+
+{ #category : 'tests' }
+DsExchangeTest >> testCancelledWhileItOpensAFile [
+	"The process ends after it has remembered the stream, so that somebody can close it."
+
+	| isOpening isOpened goOn process isEnded |
+	isOpening := Semaphore new.
+	isEnded := Semaphore new.
+	goOn := Semaphore new.
+	isOpened := false.
+	process := [
+		           [
+			           DsRun open: [
+					           isOpening signal.
+					           goOn wait.
+					           isOpened := true ].
+			           Semaphore new wait ] ensure: [ isEnded signal ] ] fork.
+	isOpening wait.
+	[ DsRun terminate: process ] fork.
+	Processor yield.
+	self deny: process isTerminating.
+	goOn signal.
+	isEnded wait.
+	self assert: isOpened
+]
+
+{ #category : 'tests' }
 DsExchangeTest >> testGroupInOnePartitionWithShortMemory [
 	"What is together already is grouped by a step. It writes files only when the memory is short."
 
@@ -349,6 +396,22 @@ DsExchangeTest >> testOneKeyWithShortMemory [
 		          flatCollect: [ :each | each ].
 	self assert: result size equals: 1.
 	self assert: result first value sorted equals: (1 to: 5000) asArray
+]
+
+{ #category : 'tests' }
+DsExchangeTest >> testOpensAFileWhileItEnds [
+	"The process that ends another one waits for it: the other must not wait too."
+
+	| isRunning isOpened process |
+	isRunning := Semaphore new.
+	isOpened := false.
+	process := [
+		           [
+			           isRunning signal.
+			           Semaphore new wait ] ensure: [ DsRun open: [ isOpened := true ] ] ] fork.
+	isRunning wait.
+	DsRun terminate: process.
+	self assert: isOpened
 ]
 
 { #category : 'tests' }

@@ -117,7 +117,7 @@ DsMachineTest >> tearDown [
 
 	pool ifNotNil: [ pool stop ].
 	processes do: [ :each | each kill ].
-	directory ensureDeleteAll.
+	DsSystem current insist: [ directory ensureDeleteAll ].
 	super tearDown
 ]
 
@@ -195,7 +195,7 @@ DsMachineTest >> testLostMachine [
 	self assertSums: (self sumsByKey collectPartitions: [ :all |
 				 (marks exists not and: [ all anySatisfy: [ :each | each key = 0 ] ]) ifTrue: [
 						 marks ensureCreateFile.
-						 DsLibC uniqueInstance kill: DsLibC uniqueInstance processId ].
+						 DsSystem current kill: DsSystem current processId ].
 				 all ]).
 	self assert: pool lostWorkers size equals: 1.
 	self assert: pool jobs last stages first losses > 0
@@ -238,6 +238,39 @@ DsMachineTest >> testPoolDoesNotStartWithoutEncryption [
 ]
 
 { #category : 'tests' }
+DsMachineTest >> testPortCanBeUsedAgain [
+	"At once, when workers were connected to it a moment ago."
+
+	| port |
+	port := pool joinPort.
+	self startWorkers: 1.
+	pool stop.
+	pool := DsPool new
+		        workerCount: 0;
+		        listenOn: #[ 127 0 0 1 ] port: port secret: secret;
+		        start;
+		        yourself.
+	self assert: pool joinPort equals: port
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testPortThatIsTaken [
+	"Two pools on one port would share the workers by chance."
+
+	| other |
+	other := DsPool new.
+	other
+		workerCount: 0;
+		listenOn: #[ 127 0 0 1 ] port: pool joinPort secret: secret.
+	self
+		should: [ other start ]
+		raise: DsError
+		whoseDescriptionIncludes: 'Cannot listen on port'
+		description: 'It says which port'.
+	self deny: other isRunning
+]
+
+{ #category : 'tests' }
 DsMachineTest >> testSavedOfOtherMachines [
 	"The files come to the pool, and the pool gives them: no worker of this machine is there to do it."
 
@@ -252,6 +285,24 @@ DsMachineTest >> testSavedOfOtherMachines [
 	self assert: pool newestJob stages size equals: 1.
 	saved drop.
 	self assertEmpty: (pool directory directories select: [ :each | each basename beginsWith: 'kept-' ])
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testStopWhileATaskHasAFileOpen [
+	"The worker removes what it wrote, also what the task was still writing."
+
+	| file |
+	self startWorkers: 1.
+	file := pool workers anyOne storage asFileReference / 'open'.
+	pool submit: [
+			| stream |
+			stream := file binaryWriteStream.
+			1 hour wait.
+			stream close ].
+	self waitUntil: [ file exists ].
+	pool stop.
+	self waitUntil: [ processes noneSatisfy: [ :each | each isRunning ] ].
+	self deny: file parent exists
 ]
 
 { #category : 'tests' }
@@ -284,6 +335,18 @@ DsMachineTest >> testUnprotectedWorkerIsRefused [
 	self assertEmpty: pool workers.
 	self denyEmpty: pool refusals.
 	self assert: (worker logText includesSubstring: 'only one of them encrypts')
+]
+
+{ #category : 'tests' }
+DsMachineTest >> testWorkerAcceptedWhileAnotherOneConnects [
+	"A worker opens two connections, one after the other. One that has only the first is not in the way of the others, and nobody can read from it."
+
+	pool joinHandshake join: (DsConnection to: #[ 127 0 0 1 ] port: pool joinPort timeout: 10) as: 'receive' name: 'half'.
+	self waitUntil: [ pool workers size = 1 ].
+	self assert: pool workers anyOne placeText isNil.
+	self startWorkers: 1.
+	self assertSums: self sumsByKey.
+	self assertEmpty: pool lostWorkers
 ]
 
 { #category : 'tests' }

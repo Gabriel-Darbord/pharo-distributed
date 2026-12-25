@@ -22,7 +22,8 @@ Class {
 		'dataAddress',
 		'dataSecret',
 		'hasCopy',
-		'dataEncrypts'
+		'dataEncrypts',
+		'group'
 	],
 	#category : 'Distributed-Pool',
 	#package : 'Distributed',
@@ -45,6 +46,13 @@ DsLauncher class >> memoryOutsideOfOldSpace [
 	"What a virtual machine uses next to the objects that have lived a while: the new objects, the compiled code, its own code and data."
 
 	^ 80 * 1024 * 1024
+]
+
+{ #category : 'operations' }
+DsLauncher >> close [
+	"The workers go on: this only says that no other one will start."
+
+	group close
 ]
 
 { #category : 'private' }
@@ -74,14 +82,12 @@ DsLauncher >> copyFile [
 
 { #category : 'operations' }
 DsLauncher >> copyImage [
-	"Write a new copy. The one before it can go: the workers that started from it have read it whole, and one that has not is of no use any more."
+	"Write a new copy."
 
-	| old |
-	old := self copyFile.
 	count := count + 1.
 	(DsImageCopy to: self copyFile onStart: [ DsWorker startFromArguments: Smalltalk arguments ]) write.
 	hasCopy := true.
-	old ensureDelete
+	self removeOldCopies
 ]
 
 { #category : 'accessing' }
@@ -122,11 +128,29 @@ DsLauncher >> localHost [
 	^ '127.0.0.1'
 ]
 
+{ #category : 'operations' }
+DsLauncher >> open [
+
+	imageFile ifNil: [ DsSystem current checkImageIn: directory ].
+	group open
+]
+
+{ #category : 'private' }
+DsLauncher >> removeOldCopies [
+	"The workers that started from them have read them whole, and one that has not is of no use any more. On Windows it keeps its copy open while it reads: that one goes with the next, or with my directory."
+
+	directory files select: [ :each | each extension = 'image' and: [ each ~= self copyFile ] ] thenDo: [ :each |
+			[ each ensureDelete ]
+				on: Error
+				do: [ :error | "It is still read" ] ]
+]
+
 { #category : 'initialization' }
 DsLauncher >> setDirectory: aDirectory memory: bytes port: aPort secret: aSecret [
 
 	directory := aDirectory.
 	memory := bytes.
+	group := DsSystem current groupOf: aDirectory.
 	port := aPort.
 	secret := aSecret.
 	count := 0.
@@ -138,17 +162,29 @@ DsLauncher >> setDirectory: aDirectory memory: bytes port: aPort secret: aSecret
 DsLauncher >> startWorker: aName [
 	"Answer the DsProcess of a new worker, which will connect to the pool."
 
-	| configuration |
+	| arguments bytes log |
 	(imageFile isNil and: [ hasCopy not ]) ifTrue: [ self copyImage ].
-	configuration := self write: (self configurationOf: aName) for: aName.
-	^ DsProcess
-		  startImage: (imageFile ifNil: [ self copyFile ])
-		  memory: memory - self class memoryOutsideOfOldSpace
-		  arguments: {
-				  DsWorker commandName.
-				  '--configuration'.
-				  configuration fullName }
-		  log: directory / (aName , '.log')
+	bytes := memory - self class memoryOutsideOfOldSpace.
+	log := directory / (aName , '.log').
+	arguments := {
+		             DsWorker commandName.
+		             '--configuration'.
+		             (self write: (self configurationOf: aName) for: aName) fullName }.
+	^ imageFile
+		  ifNil: [
+				  DsProcess
+					  startCopy: self copyFile
+					  memory: bytes
+					  arguments: arguments
+					  log: log
+					  group: group ]
+		  ifNotNil: [ :file |
+				  DsProcess
+					  startImage: file
+					  memory: bytes
+					  arguments: arguments
+					  log: log
+					  group: group ]
 ]
 
 { #category : 'private' }

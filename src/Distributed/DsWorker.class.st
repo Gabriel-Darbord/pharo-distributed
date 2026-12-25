@@ -74,7 +74,7 @@ DsWorker class >> join: aHost port: aPort secret: aSecret in: aDirectory dataPor
 				 (#dataPort -> anInteger).
 				 (#dataSecret -> aSecret).
 				 (#dataEncrypts -> aBoolean).
-				 (#patience -> 60) } asDictionary) run ] ensure: [ storage ensureDeleteAll ]
+				 (#patience -> 60) } asDictionary) run ] ensure: [ DsSystem current removeWithOpenFiles: storage ]
 ]
 
 { #category : 'starting' }
@@ -96,7 +96,7 @@ DsWorker class >> nameForJoining [
 
 	^ '{1}-{2}-{3}' format: {
 			  (NetNameResolver localHostName copyUpTo: $.).
-			  DsLibC uniqueInstance processId.
+			  DsSystem current processId.
 			  (DsHandshake randomBytes: 3) hex }
 ]
 
@@ -128,7 +128,7 @@ DsWorker class >> startFromFile: aFileReference [
 
 	| configuration |
 	configuration := aFileReference readStreamDo: [ :stream | STON fromStream: stream ].
-	aFileReference ensureDelete.
+	DsSystem current insist: [ aFileReference ensureDelete ].
 	(self configuration: configuration) run
 ]
 
@@ -159,7 +159,7 @@ DsWorker >> cancel: id [
 	current = id ifFalse: [ ^ self ].
 	process := taskProcess.
 	[
-		process terminate.
+		DsRun terminate: process.
 		self end: id with: #cancelled bytes: #[  ] ] forkAt: Processor userInterruptPriority named: 'Cancelling of a task'
 ]
 
@@ -192,7 +192,7 @@ DsWorker >> description [
 
 	| result |
 	result := {
-		          (#processId -> DsLibC uniqueInstance processId).
+		          (#processId -> DsSystem current processId).
 		          (#pharo -> SystemVersion current major).
 		          (#memory -> self memorySize).
 		          (#storage -> self storage fullName) } asDictionary.
@@ -275,9 +275,17 @@ DsWorker >> keptMemory: bytesOrNil [
 { #category : 'private - pool' }
 DsWorker >> leave [
 
-	taskProcess ifNotNil: [ taskProcess suspend ].
+	self leaveTask.
 	fetcher ifNotNil: [ fetcher close ].
 	dataServer ifNotNil: [ dataServer stop ]
+]
+
+{ #category : 'private - tasks' }
+DsWorker >> leaveTask [
+	"I end, and nobody waits for the task any more, nor for an error in a process that it started. Its own blocks for the end do not run: they could take any time."
+
+	current := nil.
+	taskProcess ifNotNil: [ :process | DsRun suspend: process ]
 ]
 
 { #category : 'accessing' }
@@ -331,11 +339,19 @@ DsWorker >> places: aDictionary [
 ]
 
 { #category : 'private - pool' }
+DsWorker >> poolHasEnded [
+	"The number of its process tells it at once. The port tells it too: on Unix a process that nobody waits for keeps its number. On Windows a refused connection takes its whole time limit."
+
+	^ (DsPoolDirectory isAbandoned: self storage) or: [ self poolListens not ]
+]
+
+{ #category : 'private - pool' }
 DsWorker >> poolIsGone [
 	"The connection has ended. When nobody listens any more the image of the pool has ended without cleaning up, and I do it."
 
-	taskProcess ifNotNil: [ taskProcess suspend ].
-	self poolListens ifFalse: [ self storage ensureDeleteAll ]
+	self leaveTask.
+	self poolHasEnded ifFalse: [ ^ self ].
+	(DsSystem current groupOf: self storage) endOthers ifTrue: [ DsSystem current removeWithOpenFiles: self storage ]
 ]
 
 { #category : 'private - pool' }
@@ -356,7 +372,7 @@ DsWorker >> process: aProcess failedWith: anException [
 	id := current ifNil: [ ^ self ].
 	process := taskProcess.
 	self fail: id with: anException.
-	process ifNotNil: [ process terminate ]
+	process ifNotNil: [ DsRun terminate: process ]
 ]
 
 { #category : 'accessing' }
@@ -397,6 +413,7 @@ DsWorker >> run [
 
 	| description |
 	(DsWorkerErrorHandler on: self) install.
+	DsRun reset.
 	DsSocketPoller new start.
 	self startDataServer.
 	description := self description.

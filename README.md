@@ -11,7 +11,7 @@ You write the work on collections, as with Spark or Hadoop: `collect:`,
 partitions, and worker images compute them. When a worker is lost, its work is
 done again.
 
-It needs Pharo on macOS or Linux, and nothing else.
+It needs Pharo on macOS, Linux or Windows, and nothing else.
 
 ## Example
 
@@ -65,7 +65,8 @@ back then costs more than the work itself.
   who knows it can run any code. Read [Several machines](docs/machines.md) first.
 - It does not talk to YARN, and not to a Spark cluster. It reads and writes
   HDFS, and runs Pharo code [with Hadoop Streaming](docs/hadoop.md).
-- It does not run on Windows.
+- It was not tried with Hadoop on Windows. The rest runs there, and
+  [Windows](docs/windows.md) says what is different.
 
 ## Another library may be better
 
@@ -101,6 +102,7 @@ Other works with the same aim, as they were in December 2026:
   time limits, lost workers
 - [Several machines](docs/machines.md): how workers join, what is protected,
   and what is not
+- [Windows](docs/windows.md): what is different there
 - [Hadoop](docs/hadoop.md): HDFS and Hadoop Streaming
 - [Seeing a job](docs/jobs.md): progress, times, sizes, and the slowest task
 - [How it works](docs/design.md)

@@ -8,7 +8,8 @@ programs, and measure it. They need more time, and some need Docker or
 
 Load the group `tests`, then run the packages `Distributed-Tests` and
 `Distributed-Hadoop-Tests` in the test runner. They use at most four workers at
-once. CI runs them on Linux for each version that the README names.
+once. CI runs them on Linux for each version that the README names, and on Windows
+for one of them.
 
 ## The answers of another engine
 
@@ -31,6 +32,10 @@ Java 17 or later:
 ```sh
 uv run checks/spark_chains.py /tmp/chains.jsonl 500
 ```
+
+On Windows, add `--python 3.11` after `uv run`, for each script that uses Spark: PySpark 4.0
+loses its processes there with a newer Python. It is also much slower than on the other
+systems. The file can come from another computer.
 
 ```smalltalk
 DsPool workers: 4 do: [ :pool | (DsSparkChains on: '/tmp/chains.jsonl' in: pool) report ]
@@ -71,8 +76,9 @@ DsKillCheck new killImages: 5
 ```
 
 The first one kills a worker at a random moment of a job, again and again. The
-second one kills the image that runs the job. Both look at the results, at the
-processes and at the files that are left.
+second one kills the image that runs the job, while its workers write and read files.
+Both look at the processes and at the files that are left, and the first one also at
+the results. They run on Windows too.
 
 ```smalltalk
 (DsRoundsKillCheck on: '/tmp/rounds') killInRuns: 100

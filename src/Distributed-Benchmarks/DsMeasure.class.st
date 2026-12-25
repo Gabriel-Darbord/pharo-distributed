@@ -54,7 +54,7 @@ DsMeasure >> millisecondsToRun: aBlock [
 { #category : 'reporting' }
 DsMeasure >> report [
 
-	directory := FileLocator temp / ('distributed-measure-' , DsLibC uniqueInstance processId printString).
+	directory := FileLocator temp / ('distributed-measure-' , DsSystem current processId printString).
 	directory ensureCreateDirectory.
 	^ [
 		  String streamContents: [ :aStream |
@@ -72,7 +72,7 @@ DsMeasure >> reportMachine [
 		nextPutAll: 'Pharo ';
 		print: SystemVersion current major;
 		nextPutAll: ' on ';
-		nextPutAll: OSPlatform current platformFamily asString;
+		nextPutAll: DsSystem current name;
 		nextPutAll: ', image of ';
 		print: (self megabytes: Smalltalk vm memorySize);
 		nextPutAll: ' MB in memory';

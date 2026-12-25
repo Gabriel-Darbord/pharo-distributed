@@ -23,6 +23,13 @@ Class {
 	#tag : 'Failures'
 }
 
+{ #category : 'workers' }
+DsKillCheck >> addPidsOf: aPool to: seen [
+	"Each number with the last time when a worker had it. The system gives the number of a dead process to a new one, soon on Windows."
+
+	(self pidsOf: aPool) do: [ :each | seen at: each put: DateAndTime now ]
+]
+
 { #category : 'images' }
 DsKillCheck >> driveIn: aDirectory [
 	"In the image that will be killed: run jobs without end, and write who works for it."
@@ -37,7 +44,7 @@ DsKillCheck >> driveIn: aDirectory [
 						print: each;
 						lf ] ].
 	(aDirectory / 'ready') ensureCreateFile.
-	[ (self resultIn: pool) asArray ] repeat
+	[ self exchangeIn: pool ] repeat
 ]
 
 { #category : 'jobs' }
@@ -45,6 +52,15 @@ DsKillCheck >> elements [
 	"Enough of them for a job of some tenths of a second."
 
 	^ 1 to: 12000000
+]
+
+{ #category : 'jobs' }
+DsKillCheck >> exchangeIn: aPool [
+	"Each element has a key of its own. So the workers write or read files nearly all the time, and a kill finds some open."
+
+	^ (((aPool partition: (1 to: 4000000) into: workerCount * 2) collect: [ :each | each * 7919 \\ 4000037 -> each ]) reduceByKey: [
+		   :a
+		   :b | a + b ]) size
 ]
 
 { #category : 'jobs' }
@@ -89,16 +105,16 @@ DsKillCheck >> killWorkers: times [
 	expected := self expected.
 	pool := DsPool workers: workerCount.
 	directory := pool directory.
-	pids := Set new.
+	pids := Dictionary new.
 	rounds := 0.
 	[
 		(self resultIn: pool) asArray.
 		seconds := [ (self resultIn: pool) asArray ] timeToRun asMilliSeconds / 1000.0.
 		[ kills < times and: [ rounds < (times * 3) ] ] whileTrue: [
 				rounds := rounds + 1.
-				pids addAll: (self pidsOf: pool).
+				self addPidsOf: pool to: pids.
 				self round: pool within: seconds expecting: expected.
-				pids addAll: (self pidsOf: pool) ] ] ensure: [ pool stop ].
+				self addPidsOf: pool to: pids ] ] ensure: [ pool stop ].
 	^ '{1} workers ended in {2} jobs of about {3} s: {4} wrong results, {5} jobs that left files, {6} of {7} processes left, directory left: {8}'
 		  format: {
 				  kills.
@@ -133,7 +149,7 @@ DsKillCheck >> round: aPool within: seconds expecting: anArray [
 	[
 		(seconds * random next * 1000) rounded milliSeconds wait.
 		isOver ifFalse: [
-				DsLibC uniqueInstance kill: ((self pidsOf: aPool) atRandom: random).
+				DsSystem current kill: ((self pidsOf: aPool) atRandom: random).
 				kills := kills + 1 ] ] forkAt: Processor activePriority + 1.
 	result := [ (self resultIn: aPool) asArray ]
 		          on: Error
@@ -148,9 +164,10 @@ DsKillCheck >> round: aPool within: seconds expecting: anArray [
 ]
 
 { #category : 'workers' }
-DsKillCheck >> runningOf: pids [
+DsKillCheck >> runningOf: seen [
+	"The numbers of the processes that still run. A process that started later is another one."
 
-	^ pids select: [ :each | DsLibC uniqueInstance isRunning: each ]
+	^ seen keys select: [ :each | DsSystem current isRunning: each since: (seen at: each) ]
 ]
 
 { #category : 'images' }
@@ -169,7 +186,7 @@ DsKillCheck >> secondsToEndAfterKilling [
 			            arguments: #( 'driver' )
 			            log: directory / 'driver.log'.
 		  self waitAtMost: 60 until: [ (directory / 'ready') exists ].
-		  pids := (directory / 'pids') contents lines collect: [ :each | each asInteger ].
+		  pids := ((directory / 'pids') contents lines collect: [ :each | each asInteger -> DateAndTime now ]) asDictionary.
 		  where := (directory / 'where') contents asFileReference.
 		  (random nextIntegerBetween: 1 and: 2000) milliSeconds wait.
 		  driver kill.
@@ -177,7 +194,7 @@ DsKillCheck >> secondsToEndAfterKilling [
 		  (self waitAtMost: 60 until: [ (self runningOf: pids) isEmpty and: [ where exists not ] ]) ifTrue: [
 			  Time millisecondClockValue - start / 1000.0 ] ] ensure: [
 			  driver ifNotNil: [ driver kill ].
-			  directory ensureDeleteAll ]
+			  DsSystem current insist: [ directory ensureDeleteAll ] ]
 ]
 
 { #category : 'initialization' }

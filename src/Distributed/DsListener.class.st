@@ -68,12 +68,14 @@ DsListener >> addressOf: aSocket [
 DsListener >> listenOn: aByteArray port: anInteger [
 
 	socket := Socket newTCP.
-	socket
-		setOption: 'SO_REUSEADDR' value: 1;
-		listenOn: anInteger backlogSize: 64 interface: aByteArray.
-	socket isValid & socket localPort isZero not ifFalse: [
-			socket closeAndDestroy.
-			DsError signal: ('Cannot listen on port {1}' format: { anInteger }) ].
+	(DsSystem current isFree: anInteger on: aByteArray) ifFalse: [ self refusePort: anInteger because: 'another program has it' ].
+	[
+		socket
+			setOption: 'SO_REUSEADDR' value: 1;
+			listenOn: anInteger backlogSize: 64 interface: aByteArray ]
+		on: SocketError
+		do: [ :error | self refusePort: anInteger because: error description ].
+	socket isValid & socket localPort isZero not ifFalse: [ self refusePort: anInteger because: 'the system refused it' ].
 	process := [ self acceptAll ] forkAt: Processor userInterruptPriority named: 'Listener of a pool'
 ]
 
@@ -101,6 +103,15 @@ DsListener >> refuse: anAddress because: anError [
 					 nextPutAll: anAddress;
 					 nextPutAll: ': ';
 					 nextPutAll: anError messageText asString ])
+]
+
+{ #category : 'private' }
+DsListener >> refusePort: anInteger because: aReason [
+
+	socket closeAndDestroy.
+	DsError signal: ('Cannot listen on port {1}: {2}' format: {
+				 anInteger.
+				 aReason })
 ]
 
 { #category : 'initialization' }

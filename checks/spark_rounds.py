@@ -31,6 +31,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import pathlib
 import sys
 import time
@@ -98,6 +99,8 @@ points = [
 (directory / "points.csv").write_text("".join(",".join(map(str, point)) + "\n" for point in points))
 print(len(links), "links,", len(points), "points,", rounds, "rounds")
 
+# Spark would take the first python3 of the PATH for its workers, which may be another version.
+os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
 context = SparkContext(
     conf=SparkConf()
     .setMaster("local[4]")

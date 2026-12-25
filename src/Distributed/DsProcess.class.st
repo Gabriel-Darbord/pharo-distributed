@@ -1,5 +1,5 @@
 "
-I am a process of the operating system that runs a Pharo image without a display, started by this image and known by its number.
+I am a process of the operating system that runs a Pharo image without a display, started by this image and known by its number. My subclasses watch and end it as their system does.
 
 	process := DsProcess
 		startImage: 'copy.image' asFileReference
@@ -16,75 +16,63 @@ Class {
 	#superclass : 'Object',
 	#instVars : [
 		'pid',
-		'log',
-		'imageFile'
+		'log'
 	],
 	#category : 'Distributed-Images',
 	#package : 'Distributed',
 	#tag : 'Images'
 }
 
-{ #category : 'private' }
-DsProcess class >> commandOf: pid [
-	"Answer the command that started a process, or nil when none has this number."
+{ #category : 'instance creation' }
+DsProcess class >> startCopy: anImageFile memory: bytes arguments: aCollection log: aLogFile group: aGroupOrNil [
+	"As #startImage:memory:arguments:log:group:, for an image that a DsImageCopy wrote."
 
-	| command |
-	command := (LibC resultOfCommand: 'ps -ww -o command= -p ' , pid printString) trimBoth.
-	^ command ifEmpty: [ nil ] ifNotEmpty: [ command ]
-]
-
-{ #category : 'private' }
-DsProcess class >> quoted: aString [
-	"Answer the string as one word of the shell."
-
-	^ String streamContents: [ :stream |
-			  stream nextPut: $'.
-			  aString do: [ :each |
-					  each = $'
-						  ifTrue: [ stream nextPutAll: '''\''''' ]
-						  ifFalse: [ stream nextPut: each ] ].
-			  stream nextPut: $' ]
+	^ DsSystem current
+		  startCopy: (self wordsFor: anImageFile memory: bytes arguments: aCollection)
+		  image: anImageFile
+		  log: aLogFile
+		  group: aGroupOrNil
 ]
 
 { #category : 'instance creation' }
 DsProcess class >> startImage: anImageFile memory: bytes arguments: aCollection log: aLogFile [
 	"Start a virtual machine like the one that runs this image. Bytes is the size its old space may reach."
 
-	| words output |
-	DsLibC uniqueInstance keepOpenFilesFromChildren.
-	words := {
-		         Smalltalk vm fullPath.
-		         '--headless'.
-		         ('--maxOldSpaceSize=' , bytes printString).
-		         anImageFile fullName } , aCollection.
-	output := LibC resultOfCommand: (String streamContents: [ :stream |
-				           stream nextPutAll: 'nohup'.
-				           words do: [ :word |
-						           stream
-							           space;
-							           nextPutAll: (self quoted: word) ].
-				           stream
-					           nextPutAll: ' > ';
-					           nextPutAll: (self quoted: aLogFile fullName);
-					           nextPutAll: ' 2>&1 < /dev/null & echo $!' ]).
-	^ self new
-		  setPid: output trimBoth asInteger imageFile: anImageFile log: aLogFile;
-		  yourself
+	^ self startImage: anImageFile memory: bytes arguments: aCollection log: aLogFile group: nil
+]
+
+{ #category : 'instance creation' }
+DsProcess class >> startImage: anImageFile memory: bytes arguments: aCollection log: aLogFile group: aGroupOrNil [
+	"The process belongs to the DsProcessGroup, which is open."
+
+	^ DsSystem current
+		  start: (self wordsFor: anImageFile memory: bytes arguments: aCollection)
+		  image: anImageFile
+		  log: aLogFile
+		  group: aGroupOrNil
+]
+
+{ #category : 'private' }
+DsProcess class >> wordsFor: anImageFile memory: bytes arguments: aCollection [
+
+	^ {
+		  Smalltalk vm fullPath.
+		  '--headless'.
+		  ('--maxOldSpaceSize=' , bytes printString).
+		  anImageFile fullName } , aCollection
 ]
 
 { #category : 'testing' }
 DsProcess >> isRunning [
 
-	^ DsLibC uniqueInstance isRunning: pid
+	^ self subclassResponsibility
 ]
 
 { #category : 'operations' }
 DsProcess >> kill [
-	"End the process at once. Its number may belong to another process by now: look first."
+	"End the process at once, and no other one that may have its number by now."
 
-	self isRunning ifFalse: [ ^ self ].
-	(self class commandOf: pid) ifNotNil: [ :command |
-		(command includesSubstring: imageFile fullName) ifTrue: [ DsLibC uniqueInstance kill: pid ] ]
+	self subclassResponsibility
 ]
 
 { #category : 'accessing' }
@@ -125,17 +113,14 @@ DsProcess >> printOn: aStream [
 DsProcess >> residentMemory [
 	"Answer the bytes of memory the system gives the process, or nil when it has ended."
 
-	| output |
-	output := (LibC resultOfCommand: 'ps -o rss= -p ' , pid printString) trimBoth.
-	^ output ifNotEmpty: [ output asInteger * 1024 ] ifEmpty: [ nil ]
+	^ self subclassResponsibility
 ]
 
 { #category : 'initialization' }
-DsProcess >> setPid: anInteger imageFile: aFileReference log: anotherFileReference [
+DsProcess >> setPid: anInteger log: aFileReference [
 
 	pid := anInteger.
-	imageFile := aFileReference.
-	log := anotherFileReference
+	log := aFileReference
 ]
 
 { #category : 'private' }
