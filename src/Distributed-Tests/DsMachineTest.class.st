@@ -338,6 +338,18 @@ DsMachineTest >> testUnprotectedWorkerIsRefused [
 ]
 
 { #category : 'tests' }
+DsMachineTest >> testWorkerAcceptedWhileAnotherOneConnects [
+	"A worker opens two connections, one after the other. One that has only the first is not in the way of the others, and nobody can read from it."
+
+	pool joinHandshake join: (DsConnection to: #[ 127 0 0 1 ] port: pool joinPort timeout: 10) as: 'receive' name: 'half'.
+	self waitUntil: [ pool workers size = 1 ].
+	self assert: pool workers anyOne placeText isNil.
+	self startWorkers: 1.
+	self assertSums: self sumsByKey.
+	self assertEmpty: pool lostWorkers
+]
+
+{ #category : 'tests' }
 DsMachineTest >> testWorkerWithOtherCode [
 
 	| worker |
