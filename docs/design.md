@@ -221,6 +221,12 @@ task closes nothing. On Windows the worker therefore closes all files that its o
 has open in the directory, before it removes it: `DsSystem>>removeWithOpenFiles:`. A pool
 that stops does the same.
 
+The virtual machine for Windows writes the errors that it prints also to a file of its own,
+in the directory for temporary files, and never removes it. That of Pharo 13 does so each
+time that it starts. So a copy of the image starts with a temporary directory that does not exist, and
+its image puts the right one back before it runs anything:
+`DsWindowsStart>>hideTemporaryDirectory`. The errors are in the log of the worker anyway.
+
 A partition must give the same elements when it is computed again, or the job can
 mix two versions of it. A block that asks for a random number or for the time
 does not promise that. Neither does a file that changes while the job runs.

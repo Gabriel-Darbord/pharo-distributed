@@ -274,6 +274,19 @@ DsPoolTest >> testTaskThatEndsEachWorkerStops [
 	self assert: ((pool submit: [ 1 ]) valueWithin: 20 seconds) equals: 1
 ]
 
+{ #category : 'tests' }
+DsPoolTest >> testWorkerHasTheEnvironmentOfThisImage [
+	"So it has the same directory for temporary files."
+
+	| names |
+	names := #( 'PATH' 'TMP' 'TEMP' 'TMPDIR' ).
+	pool start.
+	self
+		assert: (pool submit: [ names collect: [ :each | OSEnvironment current at: each ifAbsent: [ 'none' ] ] ]) value
+		equals: (names collect: [ :each | OSEnvironment current at: each ifAbsent: [ 'none' ] ]).
+	self assert: (pool submit: [ FileLocator temp fullName ]) value equals: FileLocator temp fullName
+]
+
 { #category : 'tests - losses' }
 DsPoolTest >> testWorkerThatHangsIsReplaced [
 	"A stopped process keeps its connection and says nothing."
@@ -303,7 +316,7 @@ DsPoolTest >> testWorkersEndWithAKilledImage [
 	[
 		driver := self startDriverIn: directory.
 		self waitUntil: [ (directory / 'pids') exists ].
-		pids := (directory / 'pids') contents lines collect: [ :each | each asInteger ].
+		pids := (DsSystem current insist: [ (directory / 'pids') contents ]) lines collect: [ :each | each asInteger ].
 		poolDirectory := (directory / 'where') contents asFileReference.
 		pids do: [ :each | self assert: (self isRunning: each) ].
 		self assert: poolDirectory exists.
@@ -311,7 +324,7 @@ DsPoolTest >> testWorkersEndWithAKilledImage [
 		self waitUntil: [ pids noneSatisfy: [ :each | self isRunning: each ] ].
 		self deny: poolDirectory exists ] ensure: [
 			driver ifNotNil: [ driver kill ].
-			directory ensureDeleteAll ]
+			DsSystem current insist: [ directory ensureDeleteAll ] ]
 ]
 
 { #category : 'tests - code' }

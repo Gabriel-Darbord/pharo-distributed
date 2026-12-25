@@ -39,7 +39,7 @@ DsSystemTest >> start: aBlock during: anotherBlock [
 { #category : 'running' }
 DsSystemTest >> tearDown [
 
-	directory ensureDeleteAll.
+	system insist: [ directory ensureDeleteAll ].
 	super tearDown
 ]
 

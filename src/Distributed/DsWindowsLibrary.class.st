@@ -37,10 +37,10 @@ DsWindowsLibrary >> createMutex: name [
 ]
 
 { #category : 'processes' }
-DsWindowsLibrary >> createProcess: commandLine flags: flags startup: startup into: information [
-	"The handles that the new process gets are in the startup information, and are the only ones."
+DsWindowsLibrary >> createProcess: commandLine flags: flags environment: environment startup: startup into: information [
+	"The handles that the new process gets are in the startup information, and are the only ones. With a null environment it gets that of this process."
 
-	^ self ffiCall: #( int CreateProcessW #( NULL , void * commandLine , NULL , NULL , int 1 , uint32 flags , NULL , NULL , void * startup , void * information ) )
+	^ self ffiCall: #( int CreateProcessW #( NULL , void * commandLine , NULL , NULL , int 1 , uint32 flags , void * environment , NULL , void * startup , void * information ) )
 ]
 
 { #category : 'security' }

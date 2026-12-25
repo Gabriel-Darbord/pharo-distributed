@@ -16,7 +16,8 @@ Class {
 		'words',
 		'log',
 		'handles',
-		'job'
+		'job',
+		'environment'
 	],
 	#category : 'Distributed-System',
 	#package : 'Distributed',
@@ -50,6 +51,20 @@ DsWindowsStart >> attributeCount [
 DsWindowsStart >> commandLine [
 
 	^ String space join: (words collect: [ :each | self quoted: each ])
+]
+
+{ #category : 'operations' }
+DsWindowsStart >> hideTemporaryDirectory [
+	"The virtual machine writes each error that it prints also to a file with the number of the process, in the directory for temporary files, and nobody removes that file. The one of Pharo 13 does it at each start. It writes none when there is no such directory. The new process puts the right one back: see DsWindowsSystem>>#copyHasStarted."
+
+	| hidden |
+	hidden := DsWindowsSystem variableOfHiddenDirectory.
+	environment := ByteArray streamContents: [ :stream |
+			               OSEnvironment current asDictionary keysAndValuesDo: [ :name :value |
+				               name asUppercase = 'TMP' ifFalse: [ self write: value to: name on: stream ] ].
+			               self write: (OSEnvironment current at: 'TMP' ifAbsent: [ '' ]) to: hidden on: stream.
+			               self write: (log parent / 'none') fullName to: 'TMP' on: stream.
+			               stream nextPutAll: #[ 0 0 ] ]
 ]
 
 { #category : 'private' }
@@ -153,6 +168,7 @@ DsWindowsStart >> setWords: aCollection log: aFileReference job: anAddressOrNil 
 	words := aCollection.
 	log := aFileReference.
 	job := anAddressOrNil.
+	environment := ExternalAddress null.
 	handles := OrderedCollection new
 ]
 
@@ -213,13 +229,15 @@ DsWindowsStart >> startReading: input writing: output [
 { #category : 'private' }
 DsWindowsStart >> startWith: startup [
 
-	| information noWindow withAttributes |
+	| information noWindow withAttributes withWideEnvironment |
 	noWindow := 16r08000000.
 	withAttributes := 16r00080000.
+	withWideEnvironment := 16r00000400.
 	information := ByteArray new: 24.
 	(self library
 		 createProcess: (DsSystem current wide: self commandLine)
-		 flags: noWindow + withAttributes
+		 flags: noWindow + withAttributes + withWideEnvironment
+		 environment: environment
 		 startup: startup
 		 into: information) = 0 ifTrue: [ self signalNotStarted ].
 	self library closeHandle: (information pointerAt: 9).
@@ -238,4 +256,12 @@ DsWindowsStart >> startupReading: input writing: output attributes: attributes [
 		  pointerAt: 97 put: output;
 		  pointerAt: 105 put: attributes;
 		  yourself
+]
+
+{ #category : 'private' }
+DsWindowsStart >> write: aValue to: aName on: aStream [
+
+	aStream nextPutAll: (DsSystem current wide: ('{1}={2}' format: {
+					  aName.
+					  aValue }))
 ]

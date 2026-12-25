@@ -162,18 +162,29 @@ DsLauncher >> setDirectory: aDirectory memory: bytes port: aPort secret: aSecret
 DsLauncher >> startWorker: aName [
 	"Answer the DsProcess of a new worker, which will connect to the pool."
 
-	| configuration |
+	| arguments bytes log |
 	(imageFile isNil and: [ hasCopy not ]) ifTrue: [ self copyImage ].
-	configuration := self write: (self configurationOf: aName) for: aName.
-	^ DsProcess
-		  startImage: (imageFile ifNil: [ self copyFile ])
-		  memory: memory - self class memoryOutsideOfOldSpace
-		  arguments: {
-				  DsWorker commandName.
-				  '--configuration'.
-				  configuration fullName }
-		  log: directory / (aName , '.log')
-		  group: group
+	bytes := memory - self class memoryOutsideOfOldSpace.
+	log := directory / (aName , '.log').
+	arguments := {
+		             DsWorker commandName.
+		             '--configuration'.
+		             (self write: (self configurationOf: aName) for: aName) fullName }.
+	^ imageFile
+		  ifNil: [
+				  DsProcess
+					  startCopy: self copyFile
+					  memory: bytes
+					  arguments: arguments
+					  log: log
+					  group: group ]
+		  ifNotNil: [ :file |
+				  DsProcess
+					  startImage: file
+					  memory: bytes
+					  arguments: arguments
+					  log: log
+					  group: group ]
 ]
 
 { #category : 'private' }

@@ -87,6 +87,7 @@ DsImageCopy >> runInCopy [
 			DsOpenSSL forgetSession.
 			DsBlockCheck forgetSession.
 			self startSession.
+			DsSystem current copyHasStarted.
 			action value ]
 			on: Error
 			do: [ :error | DsWorker print: error ] ] ensure: [ Smalltalk quitPrimitive ]

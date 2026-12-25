@@ -134,6 +134,19 @@ DsWindowsSystemTest >> testPortTakenOnAnotherAddress [
 ]
 
 { #category : 'tests' }
+DsWindowsSystemTest >> testVirtualMachineOfAWorkerLeavesNoLog [
+	"That of Pharo 13 writes one at each start, in the directory for temporary files."
+
+	| pool pids |
+	pool := DsPool workers: 2.
+	[
+		pool waitForWorkers: 2 within: 30 seconds.
+		pids := pool workers collect: [ :each | each process pid ] as: Array ] ensure: [ pool stop ].
+	self assert: pids size equals: 2.
+	pids do: [ :each | self deny: (FileLocator temp / ('pharo-{1}.log' format: { each })) exists ]
+]
+
+{ #category : 'tests' }
 DsWindowsSystemTest >> testWorkerEndsTheOneThatHangs [
 	"Nobody could remove the files that it has open."
 
@@ -154,7 +167,7 @@ DsWindowsSystemTest >> withKilledPoolSuspending: aBlock do: anotherBlock [
 		          log: directory / 'driver.log'.
 	[
 		self waitUntil: [ (directory / 'pids') exists ].
-		pids := (directory / 'pids') contents lines collect: [ :each | each asInteger ].
+		pids := (system insist: [ (directory / 'pids') contents ]) lines collect: [ :each | each asInteger ].
 		poolDirectory := (directory / 'where') contents asFileReference.
 		(aBlock value: pids) do: [ :each | system suspend: each ].
 		driver kill.

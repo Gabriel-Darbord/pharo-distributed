@@ -43,6 +43,13 @@ DsSystem >> commandOf: pid [
 ]
 
 { #category : 'processes' }
+DsSystem >> copyHasStarted [
+	"This image is a copy that has just started: put back what #startCopy:image:log:group: changed for it."
+
+	
+]
+
+{ #category : 'processes' }
 DsSystem >> groupOf: aDirectory [
 	"The processes on this machine of the pool that has this directory."
 
@@ -51,7 +58,7 @@ DsSystem >> groupOf: aDirectory [
 
 { #category : 'files' }
 DsSystem >> insist: aBlock [
-	"Delete or rename files that another process may have open. Answer what the block answers."
+	"Delete, rename or read files that another process may have open. Answer what the block answers."
 
 	^ aBlock value
 ]
@@ -137,4 +144,15 @@ DsSystem >> start: words image: anImageFile log: aLogFile group: aGroupOrNil [
 	"Start a process without a window that does not end with this one, and answer its DsProcess. The words are its program and its arguments, among them the path of the image. It gets no open file and no socket of this process: a child that kept a socket would keep the connection open after this process has closed it, or has died."
 
 	^ self subclassResponsibility
+]
+
+{ #category : 'processes' }
+DsSystem >> startCopy: words image: anImageFile log: aLogFile group: aGroupOrNil [
+	"As #start:image:log:group:, for an image that a DsImageCopy wrote. That image sends #copyHasStarted before its action, so I may start it in a special way."
+
+	^ self
+		  start: words
+		  image: anImageFile
+		  log: aLogFile
+		  group: aGroupOrNil
 ]

@@ -41,6 +41,11 @@ So close the streams that you open in a task. On the other systems an open file 
 be deleted, and the mistake is not seen. When a pool or a worker ends, it closes the
 files that are still open in its own directory, and removes them.
 
+The virtual machine of Pharo 13 writes a small file `pharo-<number>.log` in the directory
+for temporary files each time that it starts, for your own image too. The library prevents
+it for the workers that are copies of your image, but not for an image that you name with
+`imageFile:`, nor for one that you start on another machine.
+
 ## Several machines
 
 - **The firewall** of Windows asks whether Pharo may use the network when a pool

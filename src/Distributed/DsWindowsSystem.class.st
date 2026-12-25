@@ -13,6 +13,13 @@ Class {
 	#tag : 'System'
 }
 
+{ #category : 'accessing' }
+DsWindowsSystem class >> variableOfHiddenDirectory [
+	"The variable of the environment where a copy finds the directory for temporary files that it was not shown."
+
+	^ 'DISTRIBUTED_TMP'
+]
+
 { #category : 'libraries' }
 DsWindowsSystem >> canLoad: aString [
 	"A path. The flags let the library find others next to it, and in no directory that anybody could write to."
@@ -74,6 +81,17 @@ DsWindowsSystem >> commandOfProcess: process [
 				   into: buffer
 				   size: size
 				   needed: (ByteArray new: 4)) = 0 ifTrue: [ self textAt: (buffer pointerAt: 9) size: (buffer unsignedShortAt: 1) ] ]
+]
+
+{ #category : 'processes' }
+DsWindowsSystem >> copyHasStarted [
+	"Put the directory for temporary files back: see DsWindowsStart>>#hideTemporaryDirectory."
+
+	| hidden directory |
+	hidden := self class variableOfHiddenDirectory.
+	directory := OSEnvironment current at: hidden ifAbsent: [ ^ self ].
+	directory ifEmpty: [ OSEnvironment current removeKey: 'TMP' ] ifNotEmpty: [ OSEnvironment current at: 'TMP' put: directory ].
+	OSEnvironment current removeKey: hidden
 ]
 
 { #category : 'processes' }
@@ -306,6 +324,14 @@ DsWindowsSystem >> sizeOfText: anAddress [
 DsWindowsSystem >> start: words image: anImageFile log: aLogFile group: aGroup [
 
 	^ (DsWindowsStart words: words log: aLogFile job: (aGroup ifNotNil: [ :job | job address ])) start
+]
+
+{ #category : 'processes' }
+DsWindowsSystem >> startCopy: words image: anImageFile log: aLogFile group: aGroup [
+
+	^ (DsWindowsStart words: words log: aLogFile job: (aGroup ifNotNil: [ :job | job address ]))
+		  hideTemporaryDirectory;
+		  start
 ]
 
 { #category : 'private' }

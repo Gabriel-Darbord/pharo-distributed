@@ -24,6 +24,17 @@ Class {
 }
 
 { #category : 'instance creation' }
+DsProcess class >> startCopy: anImageFile memory: bytes arguments: aCollection log: aLogFile group: aGroupOrNil [
+	"As #startImage:memory:arguments:log:group:, for an image that a DsImageCopy wrote."
+
+	^ DsSystem current
+		  startCopy: (self wordsFor: anImageFile memory: bytes arguments: aCollection)
+		  image: anImageFile
+		  log: aLogFile
+		  group: aGroupOrNil
+]
+
+{ #category : 'instance creation' }
 DsProcess class >> startImage: anImageFile memory: bytes arguments: aCollection log: aLogFile [
 	"Start a virtual machine like the one that runs this image. Bytes is the size its old space may reach."
 
@@ -34,13 +45,21 @@ DsProcess class >> startImage: anImageFile memory: bytes arguments: aCollection 
 DsProcess class >> startImage: anImageFile memory: bytes arguments: aCollection log: aLogFile group: aGroupOrNil [
 	"The process belongs to the DsProcessGroup, which is open."
 
-	| words |
-	words := {
-		         Smalltalk vm fullPath.
-		         '--headless'.
-		         ('--maxOldSpaceSize=' , bytes printString).
-		         anImageFile fullName } , aCollection.
-	^ DsSystem current start: words image: anImageFile log: aLogFile group: aGroupOrNil
+	^ DsSystem current
+		  start: (self wordsFor: anImageFile memory: bytes arguments: aCollection)
+		  image: anImageFile
+		  log: aLogFile
+		  group: aGroupOrNil
+]
+
+{ #category : 'private' }
+DsProcess class >> wordsFor: anImageFile memory: bytes arguments: aCollection [
+
+	^ {
+		  Smalltalk vm fullPath.
+		  '--headless'.
+		  ('--maxOldSpaceSize=' , bytes printString).
+		  anImageFile fullName } , aCollection
 ]
 
 { #category : 'testing' }
