@@ -6,19 +6,15 @@ I am one side of TLS on one connection. I only compute and never touch the netwo
 	count := session takeOutputInto: buffer.
 	session receive: bytes count: bytes size
 
-Once handshake answers true, encrypt:count: and decryptInto: do the work.
+Once handshake answers true, encrypt:from:count: and decryptInto: do the work.
 
-OpenSSL works for me with two buffers in memory in the place of a socket. A process may encrypt while another one decrypts. After a failure I signal the same DsTlsFailure each time, and once I am freed, ConnectionClosed.
+My superclass does most of it. I choose no protocol (ALPN), so OpenSSL never calls the image back: an image is copied while it runs. I renew the key after very many bytes, and say with a DsTlsFailure what went wrong between two machines that share a secret. Once I am freed, I signal ConnectionClosed.
 "
 Class {
 	#name : 'DsTlsSession',
-	#superclass : 'Object',
+	#superclass : 'H2TLSSession',
 	#instVars : [
-		'handle',
-		'input',
-		'output',
-		'isEstablished',
-		'failure',
+		'listens',
 		'bytesUnderKey'
 	],
 	#category : 'Distributed-Encryption',
@@ -36,22 +32,16 @@ DsTlsSession class >> bytesForOneKey [
 { #category : 'instance creation' }
 DsTlsSession class >> context: aDsTlsContext listens: aBoolean [
 
-	^ self new
+	^ self basicNew
 		  setContext: aDsTlsContext listens: aBoolean;
 		  yourself
 ]
 
 { #category : 'private' }
-DsTlsSession >> attempt: aBlock [
-	"Answer what the block does when it is more than 0. Otherwise find out why at once, before another connection uses OpenSSL."
+DsTlsSession >> checkProtocol [
+	"The two sides speak no protocol of ALPN."
 
-	| result |
-	failure ifNil: [
-			result := self whileOpen: [ :address |
-					          self crypto clearErrors.
-					          self countOf: (aBlock value: address) at: address ] ].
-	failure ifNotNil: [ DsTlsFailure signal: failure ].
-	^ result
+	
 ]
 
 { #category : 'accessing' }
@@ -60,66 +50,56 @@ DsTlsSession >> cipher [
 	^ self whileOpen: [ :address | self ssl cipherOf: address ]
 ]
 
-{ #category : 'private' }
-DsTlsSession >> countOf: result at: address [
-
-	| needsMore |
-	needsMore := 2.
-	result > 0 ifTrue: [ ^ result ].
-	(self ssl errorOf: address result: result) = needsMore ifFalse: [ failure := self failureText ].
-	^ 0
-]
-
-{ #category : 'private' }
-DsTlsSession >> crypto [
-
-	^ DsLibCrypto uniqueInstance
-]
-
 { #category : 'data' }
 DsTlsSession >> decryptInto: aByteArray [
 	"Answer how many bytes there are, at most those of one record. 0 means that more has to come first."
 
-	^ self attempt: [ :address | self ssl read: address into: aByteArray count: aByteArray size ]
+	| count |
+	count := self decryptInto: aByteArray startingAt: 1 count: aByteArray size.
+	(count = 0 and: [ self hasEnded ]) ifTrue: [ ConnectionClosed signal: 'The other side closed the connection' ].
+	^ count
 ]
 
 { #category : 'data' }
-DsTlsSession >> encrypt: aByteArray count: count [
+DsTlsSession >> encrypt: aByteArray from: start count: count [
+	"As many records as it takes."
 
+	| size end |
 	self renewKeyAfter: count.
-	self attempt: [ :address | self ssl write: address from: aByteArray count: count ]
+	size := self class maxRecordSize.
+	end := start + count - 1.
+	start to: end by: size do: [ :next | super encrypt: aByteArray from: next count: (end - next + 1 min: size) ]
 ]
 
 { #category : 'private' }
-DsTlsSession >> failureText [
+DsTlsSession >> failureFor: error [
 	"The last bits of an error are its reason, with the same numbers in each version of OpenSSL. What the other side tells counts from 1000."
 
-	| error |
-	error := self crypto nextError.
-	^ '{1} (OpenSSL: {2})' format: {
-			  (self meaningOf: (error bitAnd: 16rFFF)).
-			  ((self crypto textOfError: error) ifNil: [ 'error ' , error printString ]) }
+	^ self failureText: ('{1} (OpenSSL: {2})' format: {
+				   (self meaningOf: (error bitAnd: 16rFFF)).
+				   (self crypto textOfError: error) })
 ]
 
-{ #category : 'operations' }
-DsTlsSession >> free [
+{ #category : 'private' }
+DsTlsSession >> failureText: aString [
 
-	handle free
+	^ DsTlsFailure new
+		  messageText: aString;
+		  yourself
 ]
 
-{ #category : 'handshake' }
-DsTlsSession >> handshake [
-	"Answer whether it is finished. If not, the other side has to answer first."
+{ #category : 'private' }
+DsTlsSession >> handshakeOn: address [
 
-	isEstablished ifFalse: [ isEstablished := (self attempt: [ :address | self ssl shakeHands: address ]) > 0 ].
-	^ isEstablished
+	^ listens
+		  ifTrue: [ self ssl accept: address ]
+		  ifFalse: [ self ssl connect: address ]
 ]
 
 { #category : 'initialization' }
 DsTlsSession >> initialize [
 
 	super initialize.
-	isEstablished := false.
 	bytesUnderKey := 0
 ]
 
@@ -138,13 +118,7 @@ DsTlsSession >> meaningOf: reason [
 { #category : 'accessing' }
 DsTlsSession >> protocol [
 
-	^ self whileOpen: [ :address | self ssl protocolOf: address ]
-]
-
-{ #category : 'network' }
-DsTlsSession >> receive: aByteArray count: count [
-
-	self whileOpen: [ :address | self crypto write: input from: aByteArray count: count ]
+	^ self version
 ]
 
 { #category : 'private' }
@@ -159,41 +133,21 @@ DsTlsSession >> renewKeyAfter: count [
 { #category : 'initialization' }
 DsTlsSession >> setContext: aDsTlsContext listens: aBoolean [
 
-	DsOpenSSL critical: [
-			handle := DsOpenSSLHandle
-				          on: (self ssl newSession: aDsTlsContext address)
-				          library: self ssl
-				          selector: #freeSession:
-				          owner: self.
-			input := self crypto newBuffer.
-			output := self crypto newBuffer.
-			self ssl setInput: input output: output session: handle address.
-			aBoolean
-				ifTrue: [ self ssl listen: handle address ]
-				ifFalse: [ self ssl connect: handle address ] ]
-]
-
-{ #category : 'private' }
-DsTlsSession >> ssl [
-
-	^ DsLibSSL uniqueInstance
+	listens := aBoolean.
+	self initializeContext: aDsTlsContext
 ]
 
 { #category : 'network' }
 DsTlsSession >> takeOutputInto: aByteArray [
-	"Answer how many bytes are now to be sent."
+	"Answer how many bytes are now to be sent. What is lost because I was freed must not look sent."
 
-	^ self whileOpen: [ :address | (self crypto read: output into: aByteArray count: aByteArray size) max: 0 ]
+	^ self whileOpen: [ :address | super takeOutputInto: aByteArray ]
 ]
 
 { #category : 'private' }
 DsTlsSession >> whileOpen: aBlock [
-	"The error is signalled when OpenSSL is free again: what handles it can take long."
 
-	| isOpen result |
-	result := DsOpenSSL critical: [
-			          isOpen := handle isFree not.
-			          isOpen ifTrue: [ aBlock value: handle address ] ].
-	isOpen ifFalse: [ ConnectionClosed signal: 'The connection is closed' ].
-	^ result
+	^ [ super whileOpen: aBlock ]
+		  on: H2TransportError
+		  do: [ :error | ConnectionClosed signal: error messageText ]
 ]

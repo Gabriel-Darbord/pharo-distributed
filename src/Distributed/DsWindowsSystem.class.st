@@ -20,16 +20,6 @@ DsWindowsSystem class >> variableOfHiddenDirectory [
 	^ 'DISTRIBUTED_TMP'
 ]
 
-{ #category : 'libraries' }
-DsWindowsSystem >> canLoad: aString [
-	"A path. The flags let the library find others next to it, and in no directory that anybody could write to."
-
-	| nextToIt usualPlaces |
-	nextToIt := 16r100.
-	usualPlaces := 16r1000.
-	^ (self library loadLibrary: (self wide: aString) flags: nextToIt + usualPlaces) isNull not
-]
-
 { #category : 'files' }
 DsWindowsSystem >> checkImageIn: aDirectory [
 	"The virtual machine writes nothing and says nothing when the path has more bytes. Other files may have longer ones."
@@ -185,21 +175,6 @@ DsWindowsSystem >> library [
 	^ DsWindowsLibrary uniqueInstance
 ]
 
-{ #category : 'libraries' }
-DsWindowsSystem >> libraryFilesOf: aName version: aString [
-	"Next to the virtual machine, or where the installers for Windows put OpenSSL."
-
-	| name directories |
-	name := '{1}-{2}-x64.dll' format: {
-			        aName.
-			        (aString copyReplaceAll: '.' with: '_') }.
-	directories := { Smalltalk vm binary parent } , (self programDirectories flatCollect: [ :each |
-			                {
-				                (each / 'OpenSSL-Win64' / 'bin').
-				                (each / 'OpenSSL' / 'bin') } ]).
-	^ directories collect: [ :each | (each / name) fullName ]
-]
-
 { #category : 'private' }
 DsWindowsSystem >> listenerTable [
 	"It may grow between two questions: so ask until it fits."
@@ -261,13 +236,6 @@ DsWindowsSystem >> pathOf: aFileReference [
 DsWindowsSystem >> processId [
 
 	^ self library currentProcessId
-]
-
-{ #category : 'private' }
-DsWindowsSystem >> programDirectories [
-	"Only an administrator can write there."
-
-	^ (OSEnvironment current at: 'ProgramFiles' ifAbsent: [ nil ]) ifNil: [ #(  ) ] ifNotNil: [ :path | { path asFileReference } ]
 ]
 
 { #category : 'random' }

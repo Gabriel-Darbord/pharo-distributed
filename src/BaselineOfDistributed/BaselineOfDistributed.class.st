@@ -20,8 +20,12 @@ BaselineOfDistributed >> baseline: spec [
 
 	<baseline>
 	spec for: #common do: [
+			spec baseline: 'HTTP2' with: [
+					spec
+						repository: 'github://Gabriel-Darbord/pharo-http2:a4e9ac640ebf2675853a4cf47cb4bc3990dea97f/src';
+						loads: #( 'TLS' ) ].
 			spec
-				package: 'Distributed';
+				package: 'Distributed' with: [ spec requires: #( 'HTTP2' ) ];
 				package: 'Distributed-Hadoop' with: [ spec requires: #( 'Distributed' ) ];
 				package: 'Distributed-Benchmarks' with: [ spec requires: #( 'Distributed' ) ];
 				package: 'Distributed-Checks' with: [ spec requires: #( 'Distributed' ) ];

@@ -21,13 +21,6 @@ DsSystem class >> current [
 	^ OSPlatform current distributedSystem
 ]
 
-{ #category : 'libraries' }
-DsSystem >> canLoad: aString [
-	"The name or the path of a library. One that loads stays loaded."
-
-	^ self subclassResponsibility
-]
-
 { #category : 'files' }
 DsSystem >> checkImageIn: aDirectory [
 	"Signal an error when its path is too long for an image that the virtual machine writes there and starts."
@@ -88,13 +81,6 @@ DsSystem >> kill: pid [
 	"End the process at once. It can do nothing about it."
 
 	self subclassResponsibility
-]
-
-{ #category : 'libraries' }
-DsSystem >> libraryFilesOf: aName version: aString [
-	"Where a library of OpenSSL may be, the best first."
-
-	^ self subclassResponsibility
 ]
 
 { #category : 'files' }

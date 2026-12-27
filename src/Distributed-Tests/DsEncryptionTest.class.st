@@ -162,12 +162,11 @@ DsEncryptionTest >> testHandleOfAnotherSessionIsNotFreed [
 	"The address means nothing in a copy of the image: a library that is asked to free it would harm this process."
 
 	| handle |
-	handle := DsOpenSSLHandle
+	handle := H2OpenSSLHandle
 		          on: ExternalAddress null
 		          library: nil
-		          selector: #freeSession:
+		          freeSelector: #freeConnection:
 		          owner: self.
-	handle instVarNamed: #session put: Object new.
 	self assert: handle isFree.
 	handle free
 ]

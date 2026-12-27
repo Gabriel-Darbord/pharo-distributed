@@ -10,3 +10,10 @@ Class {
 	#package : 'Distributed',
 	#tag : 'Errors'
 }
+
+{ #category : 'signaling' }
+DsTlsFailure >> signalAgain [
+	"An exception is signalled once, and each process that uses the connection has to hear of me."
+
+	^ self class signal: messageText
+]

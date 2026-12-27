@@ -43,15 +43,9 @@ DsStrangerContext >> demandCertificate [
 
 { #category : 'private' }
 DsStrangerContext >> identifyWith: seed [
+	"showsCertificate is nil at first: my superclass sends initialize again after a creation message has set it."
 
-	^ showsCertificate not or: [ super identifyWith: seed ]
-]
-
-{ #category : 'initialization' }
-DsStrangerContext >> initialize [
-
-	super initialize.
-	showsCertificate := true
+	^ showsCertificate == false or: [ super identifyWith: seed ]
 ]
 
 { #category : 'accessing' }
@@ -71,8 +65,7 @@ DsStrangerContext >> restrict [
 
 	| setHighestProtocol |
 	setHighestProtocol := 124.
-	^ super restrict and: [
-		  protocol isNil or: [ (self ssl controlContext: self address command: setHighestProtocol number: protocol) = 1 ] ]
+	^ super restrict and: [ protocol isNil or: [ (self set: setHighestProtocol to: protocol) = 1 ] ]
 ]
 
 { #category : 'accessing' }
