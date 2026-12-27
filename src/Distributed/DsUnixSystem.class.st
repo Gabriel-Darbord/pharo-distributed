@@ -11,6 +11,12 @@ Class {
 	#tag : 'System'
 }
 
+{ #category : 'libraries' }
+DsUnixSystem >> canLoad: aString [
+
+	^ DsDynamicLinker uniqueInstance canLoad: aString
+]
+
 { #category : 'processes' }
 DsUnixSystem >> commandOf: pid [
 
@@ -29,6 +35,20 @@ DsUnixSystem >> isRunning: pid [
 DsUnixSystem >> kill: pid [
 
 	DsLibC uniqueInstance kill: pid
+]
+
+{ #category : 'libraries' }
+DsUnixSystem >> libraryFilesOf: aName version: aString [
+	"The system looks for a name without a directory in its own ones."
+
+	| name |
+	name := '{1}.so.{2}' format: {
+			        aName.
+			        aString }.
+	^ {
+		  name.
+		  (Smalltalk vm binary parent / name) fullName.
+		  (Smalltalk vm binary parent / 'lib' / name) fullName }
 ]
 
 { #category : 'files' }

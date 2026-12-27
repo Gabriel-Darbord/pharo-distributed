@@ -12,9 +12,9 @@ I allow TLS 1.3 only, with one cipher, and no resumed sessions. `docs/design.md`
 "
 Class {
 	#name : 'DsTlsContext',
-	#superclass : 'H2TLSContext',
+	#superclass : 'Object',
 	#instVars : [
-		'secret'
+		'handle'
 	],
 	#category : 'Distributed-Encryption',
 	#package : 'Distributed',
@@ -30,10 +30,22 @@ DsTlsContext class >> secret: aByteArray [
 ]
 
 { #category : 'accessing' }
+DsTlsContext >> address [
+
+	^ handle address
+]
+
+{ #category : 'accessing' }
 DsTlsContext >> cipher [
 	"The only one that I allow."
 
 	^ 'TLS_AES_256_GCM_SHA384'
+]
+
+{ #category : 'private' }
+DsTlsContext >> crypto [
+
+	^ DsLibCrypto uniqueInstance
 ]
 
 { #category : 'private' }
@@ -43,7 +55,7 @@ DsTlsContext >> demandCertificate [
 	| verifyPeer failWithoutCertificate |
 	verifyPeer := 1.
 	failWithoutCertificate := 2.
-	self ssl setVerifyMode: verifyPeer + failWithoutCertificate callback: ExternalAddress null context: self address
+	self ssl setVerifyMode: verifyPeer + failWithoutCertificate context: self address
 ]
 
 { #category : 'private' }
@@ -58,24 +70,10 @@ DsTlsContext >> identifyWith: seed [
 		  (self write: certificate for: key) and: [
 				  (self ssl useCertificate: certificate context: self address) = 1 and: [
 						  (self ssl useKey: key context: self address) = 1 and: [
-							  (self crypto addCertificate: certificate toStore: (self ssl certificateStoreOfContext: self address)) = 1 ] ] ] ]
-		  ensure: [
-				  self crypto
-					  freeCertificate: certificate;
-					  freeKey: key ]
-]
-
-{ #category : 'testing' }
-DsTlsContext >> isVerifying [
-
-	^ true
-]
-
-{ #category : 'private' }
-DsTlsContext >> loadCertificate [
-	"I have made it already."
-
-	^ nil
+							  (self crypto trust: certificate in: (self ssl certificateStoreOf: self address)) = 1 ] ] ] ] ensure: [
+			  self crypto
+				  freeCertificate: certificate;
+				  freeKey: key ]
 ]
 
 { #category : 'accessing' }
@@ -85,12 +83,6 @@ DsTlsContext >> lowestProtocol [
 	^ 16r0304
 ]
 
-{ #category : 'private' }
-DsTlsContext >> method [
-
-	^ self ssl methodOfBothSides
-]
-
 { #category : 'operations' }
 DsTlsContext >> newSessionThatListens: aBoolean [
 
@@ -98,50 +90,53 @@ DsTlsContext >> newSessionThatListens: aBoolean [
 ]
 
 { #category : 'private' }
-DsTlsContext >> prepareSide [
+DsTlsContext >> openWith: secret [
+	"Answer what is wrong, or nil."
 
 	| seed |
+	self crypto clearErrors.
 	seed := ByteArray new: 32.
-	^ ((self stretch: secret into: seed) and: [ self identifyWith: seed ]) ifFalse: [ self crypto firstErrorText ]
+	(self stretch: secret into: seed) ifFalse: [ ^ self reason ].
+	handle := DsOpenSSLHandle
+		          on: self ssl newContext
+		          library: self ssl
+		          selector: #freeContext:
+		          owner: self.
+	^ (self restrict and: [ self identifyWith: seed ]) ifFalse: [ self reason ]
+]
+
+{ #category : 'private' }
+DsTlsContext >> reason [
+
+	^ (self crypto textOfError: self crypto nextError) ifNil: [ 'it does not say why' ]
 ]
 
 { #category : 'private' }
 DsTlsContext >> restrict [
 	"Answer whether OpenSSL took each setting. A session is never resumed: the certificates are looked at each time."
 
-	| setSessionCache noCache |
+	| setLowestProtocol setSessionCache noCache |
+	setLowestProtocol := 123.
 	setSessionCache := 44.
 	noCache := 0.
-	self set: setSessionCache to: noCache.
-	^ (self set: self setMinimumProtocol to: self lowestProtocol) = 1 and: [
+	self ssl controlContext: self address command: setSessionCache number: noCache.
+	^ (self ssl controlContext: self address command: setLowestProtocol number: self lowestProtocol) = 1 and: [
 		  (self ssl setCiphers: self cipher context: self address) = 1 and: [ (self ssl setTicketCount: 0 context: self address) = 1 ] ]
-]
-
-{ #category : 'private' }
-DsTlsContext >> restrictProtocols [
-
-	^ self restrict ifFalse: [ self crypto firstErrorText ]
-]
-
-{ #category : 'private' }
-DsTlsContext >> set: command to: number [
-
-	^ self ssl
-		  controlContext: self address
-		  command: command
-		  number: number
-		  pointer: ExternalAddress null
 ]
 
 { #category : 'initialization' }
 DsTlsContext >> setSecret: aByteArray [
 
+	| problem |
 	DsOpenSSL version. "signals when there is none"
-	secret := aByteArray.
-	[ self initializeSettings: nil stamps: nil ]
-		on: H2TLSError
-		do: [ :error | DsTlsFailure signal: 'OpenSSL cannot be used to encrypt connections: ' , error messageText ].
-	secret := nil
+	problem := DsOpenSSL critical: [ self openWith: aByteArray ].
+	problem ifNotNil: [ DsTlsFailure signal: 'OpenSSL cannot be used to encrypt connections: ' , problem ]
+]
+
+{ #category : 'private' }
+DsTlsContext >> ssl [
+
+	^ DsLibSSL uniqueInstance
 ]
 
 { #category : 'private' }

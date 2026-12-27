@@ -129,6 +129,12 @@ DsWindowsLibrary >> listenersInto: table size: size [
 		  library: 'iphlpapi.dll'
 ]
 
+{ #category : 'libraries' }
+DsWindowsLibrary >> loadLibrary: path flags: flags [
+
+	^ self ffiCall: #( void * LoadLibraryExW #( void * path , NULL , uint32 flags ) )
+]
+
 { #category : 'processes' }
 DsWindowsLibrary >> memoryOf: process into: counters size: size [
 

@@ -164,6 +164,13 @@ What was refused:
 - **Files of the user**, with keys and certificates. They have to be made, copied
   to each machine and renewed. The secret already says who may take part, and more
   files would not say it better.
+- **The `TLS` package of [pharo-http2](https://github.com/Gabriel-Darbord/pharo-http2)**
+  in the place of the classes here. A prototype on its commit `a4e9ac6` passed all
+  tests and was about as fast. But it loads far more code than it saves, and many
+  functions of OpenSSL that are needed here would still be declared here. Loading
+  takes about twice as long and needs the network, and an open connection takes more
+  memory. On Windows, an OpenSSL that is installed apart from Pharo would no longer
+  be found. And today the library needs nothing but Pharo.
 
 ## Failures
 

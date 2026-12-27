@@ -130,7 +130,7 @@ DsSecureSocket >> sendSomeData: aByteArray startIndex: start count: count for: s
 
 	| size |
 	size := count min: self class blockSize.
-	session encrypt: aByteArray from: start count: size.
+	session encrypt: (aByteArray copyFrom: start to: start + size - 1) count: size.
 	self flush.
 	^ size
 ]

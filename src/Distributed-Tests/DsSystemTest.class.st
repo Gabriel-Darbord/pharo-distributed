@@ -60,6 +60,12 @@ DsSystemTest >> testArgumentsArriveAsTheyAre [
 ]
 
 { #category : 'tests' }
+DsSystemTest >> testCanLoad [
+
+	self deny: (system canLoad: 'there-is-no-such-library')
+]
+
+{ #category : 'tests' }
 DsSystemTest >> testCommandOf [
 
 	self start: [ 1 hour wait ] during: [ :process |

@@ -385,7 +385,10 @@ DsMachineTest >> waitUntil: aBlock [
 DsMachineTest >> withoutOpenSSL: aBlock [
 
 	| versions |
-	versions := H2OpenSSLLibrary class >> #versions.
-	H2OpenSSLLibrary class compile: 'versions ^ #( ''0'' )' classified: 'generated'.
-	aBlock ensure: [ H2OpenSSLLibrary class addSelectorSilently: #versions withMethod: versions ]
+	versions := DsOpenSSL class >> #versions.
+	DsOpenSSL class compile: 'versions ^ #( ''0'' )' classified: 'generated'.
+	DsOpenSSL forgetSession.
+	aBlock ensure: [
+			DsOpenSSL class addSelectorSilently: #versions withMethod: versions.
+			DsOpenSSL forgetSession ]
 ]

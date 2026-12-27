@@ -1,7 +1,7 @@
 "
 I am macOS: a Unix whose OpenSSL is the one that the virtual machine brings.
 
-	DsSystem current openSSLAdvice
+	DsSystem current libraryFilesOf: 'libssl' version: '3'
 "
 Class {
 	#name : 'DsMacSystem',
@@ -10,6 +10,14 @@ Class {
 	#package : 'Distributed',
 	#tag : 'System'
 }
+
+{ #category : 'libraries' }
+DsMacSystem >> libraryFilesOf: aName version: aString [
+
+	^ { (Smalltalk vm binary parent / 'Plugins' / ('{1}.{2}.dylib' format: {
+			    aName.
+			    aString })) fullName }
+]
 
 { #category : 'libraries' }
 DsMacSystem >> openSSLAdvice [
