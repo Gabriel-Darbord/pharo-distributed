@@ -20,17 +20,29 @@ Class {
 { #category : 'operations' }
 DsBackground >> cancel [
 
-	super cancel.
-	process terminate
+	DsUndisturbed value: [
+			super cancel.
+			process terminate ]
+]
+
+{ #category : 'private - ending' }
+DsBackground >> endWithoutValue [
+
+	self isDone ifTrue: [ ^ self ].
+	self fail: (DsCancelled new
+			 messageText: 'The process of the block was ended before the block had a value';
+			 yourself)
 ]
 
 { #category : 'initialization' }
 DsBackground >> start: aBlock priority: anInteger [
+	"The block may also end its process itself, or somebody else ends it. Nobody would wait for a value then."
 
 	process := [
-		           [ self end: #read with: aBlock value ]
-			           on: Error
-			           do: [ :error | self fail: error freeze ] ] newProcess.
+		           [
+			           [ self end: #read with: aBlock value ]
+				           on: Error
+				           do: [ :error | self fail: error freeze ] ] ensure: [ self endWithoutValue ] ] newProcess.
 	process
 		name: 'Distributed: in the background';
 		priority: anInteger;

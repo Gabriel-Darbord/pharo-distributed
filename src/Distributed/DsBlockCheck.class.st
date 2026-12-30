@@ -32,7 +32,7 @@ Class {
 DsBlockCheck class >> forgetSession [
 	"A process of the image that was saved or copied may have held the lock."
 
-	Lock := Mutex new
+	Lock := DsLock new
 ]
 
 { #category : 'class initialization' }

@@ -39,15 +39,13 @@ DsFuture >> cancel [
 
 { #category : 'private - ending' }
 DsFuture >> end: aState with: anObject [
+	"Answer whether this is the end of the task: a task ends once. Whoever ends it may be stopped meanwhile, for example by a time limit around #cancel. Those who wait must know the end all the same."
 
-	guard critical: [
-			self isDone ifTrue: [ ^ false ].
-			result := anObject.
-			state := aState ].
-	done signal.
-	actions do: [ :each | each value: self ].
-	actions := #(  ).
-	^ true
+	^ DsUndisturbed value: [
+			  (self takeEnd: aState with: anObject) ifNil: [ false ] ifNotNil: [ :waitingActions |
+					  self wakeAll.
+					  waitingActions do: [ :each | each value: self ].
+					  true ] ]
 ]
 
 { #category : 'error handling' }
@@ -76,7 +74,7 @@ DsFuture >> initialize [
 	super initialize.
 	state := #waiting.
 	done := Semaphore new.
-	guard := Mutex new.
+	guard := DsLock new.
 	actions := OrderedCollection new
 ]
 
@@ -105,9 +103,22 @@ DsFuture >> setPool: aPool [
 
 { #category : 'private - ending' }
 DsFuture >> succeedWithBytes: aByteArray [
-	"Answer whether this is the end of the task: a task ends once."
 
 	^ self end: #received with: aByteArray
+]
+
+{ #category : 'private - ending' }
+DsFuture >> takeEnd: aState with: anObject [
+	"Answer the actions to evaluate, or nil when I have ended before."
+
+	^ guard critical: [
+			  self isDone ifFalse: [
+					  | taken |
+					  result := anObject.
+					  state := aState.
+					  taken := actions.
+					  actions := #(  ).
+					  taken ] ]
 ]
 
 { #category : 'evaluating' }
@@ -122,6 +133,7 @@ DsFuture >> value [
 DsFuture >> valueNow [
 
 	state = #failed ifTrue: [ ^ result copy signal ].
+	state = #read ifTrue: [ ^ result ].
 	^ guard critical: [
 			  state = #received ifTrue: [
 					  result := DsSerializer objectFrom: result.
@@ -140,9 +152,10 @@ DsFuture >> valueWithin: aDuration [
 
 { #category : 'waiting' }
 DsFuture >> wait [
+	"No process comes between the question and the wait."
 
 	DsUserInterface isWaiting ifTrue: [ DsUserInterface liveUntil: [ self isDone ] ].
-	done wait.
+	[ state == #waiting ] whileTrue: [ done wait ].
 	done signal
 ]
 
@@ -150,18 +163,26 @@ DsFuture >> wait [
 DsFuture >> waitAtMost: aDuration [
 	"Answer whether the task has ended."
 
-	(done waitTimeoutMilliseconds: aDuration asMilliSeconds) ifTrue: [ ^ false ].
-	done signal.
-	^ true
+	self isDone ifTrue: [ ^ true ].
+	(done waitTimeoutMilliseconds: aDuration asMilliSeconds) ifFalse: [ done signal ].
+	^ self isDone
+]
+
+{ #category : 'private - ending' }
+DsFuture >> wakeAll [
+	"One process that waits could wake the next, but it may be stopped before it does. The last signal is for a process that is about to wait."
+
+	[ done isEmpty ] whileFalse: [ done signal ].
+	done signal
 ]
 
 { #category : 'operations' }
 DsFuture >> whenDone: aBlock [
 	"Evaluate the block with me when the task ends, or now when it has ended. The pool runs it: the block must be short and must not wait."
 
-	guard critical: [
-			self isDone ifFalse: [
-					actions add: aBlock.
-					^ self ] ].
-	aBlock value: self
+	| hasEnded |
+	hasEnded := guard critical: [
+			            self isDone ifFalse: [ actions add: aBlock ].
+			            self isDone ].
+	hasEnded ifTrue: [ aBlock value: self ]
 ]

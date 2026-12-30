@@ -97,13 +97,9 @@ DsKeptStore >> add: aData [
 	"All of the partition is there, and its bytes were reserved. The limit may have become lower since then."
 
 	lock critical: [
-			(dropped includes: aData id) ifTrue: [ ^ self addBytes: aData bytes negated ].
-			self removeEntry: aData key.
-			entries at: aData key put: aData.
-			aData lastUse: self tick.
-			aData serial: aData lastUse.
-			self changed: #memory data: aData with: (self partOf: aData).
-			self putAwayWhatIsOver ]
+			(dropped includes: aData id)
+				ifTrue: [ self addBytes: aData bytes negated ]
+				ifFalse: [ self enter: aData ] ]
 ]
 
 { #category : 'private' }
@@ -123,12 +119,14 @@ DsKeptStore >> addFile: aFile for: aStep index: index [
 		       aStep id.
 		       index }.
 	lock critical: [
-			(dropped includes: aStep id) ifTrue: [
-					aFile delete.
-					^ self removeFilesOf: aStep id ].
-			(self partAt: key) ifNil: [ self at: key putFile: aFile ] ifNotNil: [ :part |
-					aFile delete.
-					self changed: key toPart: part ] ]
+			(dropped includes: aStep id)
+				ifTrue: [
+						aFile delete.
+						self removeFilesOf: aStep id ]
+				ifFalse: [
+						(self partAt: key) ifNil: [ self at: key putFile: aFile ] ifNotNil: [ :part |
+								aFile delete.
+								self changed: key toPart: part ] ] ]
 ]
 
 { #category : 'private' }
@@ -229,6 +227,17 @@ DsKeptStore >> drop: id [
 ]
 
 { #category : 'private' }
+DsKeptStore >> enter: aData [
+
+	self removeEntry: aData key.
+	entries at: aData key put: aData.
+	aData lastUse: self tick.
+	aData serial: aData lastUse.
+	self changed: #memory data: aData with: (self partOf: aData).
+	self putAwayWhatIsOver
+]
+
+{ #category : 'private' }
 DsKeptStore >> filePartOf: id index: index [
 	"Answer the DsPart of my file for the partition, or nil. The pool may have forgotten the file, when somebody could not read it: so I tell of it again."
 
@@ -260,7 +269,7 @@ DsKeptStore >> holder [
 DsKeptStore >> initialize [
 
 	super initialize.
-	lock := Mutex new.
+	lock := DsLock new.
 	entries := Dictionary new.
 	files := Dictionary new.
 	unneeded := OrderedCollection new.

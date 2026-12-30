@@ -188,7 +188,7 @@ DsConnection >> send: aKind id: anInteger [
 
 { #category : 'sending' }
 DsConnection >> send: aKind id: anInteger bytes: aByteArray [
-	"DsFrame class>>#kinds lists the kinds."
+	"DsFrame class>>#kinds lists the kinds. When the process that sends is stopped, the frame still goes as a whole, or not at all when its turn had not come."
 
 	| header |
 	header := self headerFor: (DsFrame byteOf: aKind) id: anInteger size: aByteArray size.
@@ -220,7 +220,7 @@ DsConnection >> setInput: aSocket output: anotherSocket [
 
 	input := aSocket.
 	output := anotherSocket.
-	writing := Mutex new
+	writing := DsLock new
 ]
 
 { #category : 'private' }

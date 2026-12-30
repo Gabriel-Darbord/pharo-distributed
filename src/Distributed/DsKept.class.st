@@ -81,10 +81,11 @@ DsKept >> diskBytes [
 DsKept >> drop [
 	"Nothing is kept from now on. The collection can still be computed."
 
-	lock critical: [
-			isDropped := true.
-			records := Dictionary new ].
-	pool forgetKept: self
+	DsUndisturbed value: [
+			lock critical: [
+					isDropped := true.
+					records := Dictionary new ].
+			pool forgetKept: self ]
 ]
 
 { #category : 'planning' }
@@ -153,7 +154,7 @@ DsKept >> indexes [
 DsKept >> initialize [
 
 	super initialize.
-	lock := Mutex new.
+	lock := DsLock new.
 	isDropped := false.
 	isPlanned := false.
 	records := Dictionary new.
