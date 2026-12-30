@@ -45,7 +45,7 @@ DsOpenSSL class >> findVersion [
 DsOpenSSL class >> forgetSession [
 	"A process of the image that was saved may have held the lock."
 
-	Lock := Mutex new.
+	Lock := DsLock new.
 	Version := nil
 ]
 

@@ -45,10 +45,11 @@ DsSerializer class >> objectFrom: aByteArray [
 
 { #category : 'accessing' }
 DsSerializer class >> refused [
-	"The classes whose objects stay in their image, by name because not all exist in every version of Pharo, and what to call such an object."
+	"The classes whose objects stay in their image, by name because not all exist in every version of Pharo, and what to call such an object. I remember them when all are there: another process may ask meanwhile, and this one may be stopped."
 
 	^ Refused ifNil: [
-			  Refused := IdentityDictionary new.
+			  | all |
+			  all := IdentityDictionary new.
 			  {
 				  (#Context -> 'a stack that runs in this image').
 				  (#Process -> 'a process of this image').
@@ -63,10 +64,11 @@ DsSerializer class >> refused [
 				  (#ExternalObject -> 'memory outside of the image').
 				  (#ExternalAddress -> 'memory outside of the image').
 				  (#FFIExternalReference -> 'memory outside of the image').
+				  (#DsLock -> 'a lock of this image').
 				  (#DsPool -> 'a pool of workers').
 				  (#DsFuture -> 'the result of a task that this image waits for. Send its value') } do: [ :each |
-				  Smalltalk globals at: each key ifPresent: [ :class | Refused at: class put: each value ] ].
-			  Refused ]
+				  Smalltalk globals at: each key ifPresent: [ :class | all at: class put: each value ] ].
+			  Refused := all ]
 ]
 
 { #category : 'accessing' }

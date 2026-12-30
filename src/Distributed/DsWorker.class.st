@@ -218,16 +218,17 @@ DsWorker >> dropKept: id [
 
 { #category : 'private - tasks' }
 DsWorker >> end: id with: aKind bytes: aByteArray [
-	"An answer goes once: the task may have been cancelled, or failed in a process that it started. What I keep since the last answer goes first, so that the pool knows it when it gives the next tasks."
+	"An answer goes once: the task may have been cancelled, or failed in a process that it started. And it goes as a whole, also when the task is cancelled meanwhile: nobody else would send one. What I keep since the last answer goes first, so that the pool knows it when it gives the next tasks."
 
-	current = id ifFalse: [ ^ self ].
-	current := nil.
-	taskProcess := nil.
-	keptStore taskEnded.
-	self sendKept.
-	[ connection send: aKind id: id bytes: aByteArray ]
-		on: ConnectionClosed
-		do: [ :error | "The process that reads knows it too" ]
+	DsUndisturbed value: [
+			current = id ifTrue: [
+					current := nil.
+					taskProcess := nil.
+					keptStore taskEnded.
+					self sendKept.
+					[ connection send: aKind id: id bytes: aByteArray ]
+						on: ConnectionClosed
+						do: [ :error | "The process that reads knows it too" ] ] ]
 ]
 
 { #category : 'private - tasks' }
@@ -454,7 +455,7 @@ DsWorker >> setConfiguration: aDictionary [
 
 	configuration := aDictionary.
 	programs := Dictionary new.
-	reporting := Mutex new.
+	reporting := DsLock new.
 	keptStore := DsKeptStore
 		             directory: self storage
 		             holder: {

@@ -43,6 +43,16 @@ DsReportTest >> sums [
 ]
 
 { #category : 'tests' }
+DsReportTest >> testBackgroundEndsAfterItsJob [
+	"Also when the job fails: who waits for the value then finds nothing that still runs."
+
+	| future |
+	future := pool inBackground: [ ((pool partition: #( 0 )) collect: [ :each | 1 / each ]) asArray ].
+	self assert: future error class equals: DsRemoteError.
+	self deny: pool newestJob isRunning
+]
+
+{ #category : 'tests' }
 DsReportTest >> testBackgroundIsCancelled [
 
 	| future |

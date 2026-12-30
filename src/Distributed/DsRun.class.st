@@ -41,6 +41,12 @@ DsRun class >> directory: aDirectory memory: aMemory [
 		  yourself
 ]
 
+{ #category : 'class initialization' }
+DsRun class >> initialize [
+
+	self reset
+]
+
 { #category : 'private' }
 DsRun class >> nextFileNumber [
 
@@ -49,24 +55,19 @@ DsRun class >> nextFileNumber [
 
 { #category : 'operations' }
 DsRun class >> open: aBlock [
-	"Evaluate a block that opens a file and remembers its stream. #terminate: does not end the process meanwhile: nobody could close the file then, and on Windows it could not be removed. A process that is already ending does not wait: it may be the one for which #terminate: waits."
+	"Evaluate a block that opens a file and remembers its stream. #terminate: does not end the process meanwhile: nobody could close the file then, and on Windows it could not be removed.
+	Two processes do not wait for that. One that is already ending may be the one for which #terminate: waits. And nobody can end a DsUndisturbed, for whose lock that one may wait."
 
-	^ Processor activeProcess isTerminating
+	^ (Processor activeProcess isTerminating or: [ DsUndisturbed current isNotNil ])
 		  ifTrue: [ aBlock value ]
-		  ifFalse: [ self opening critical: aBlock ]
-]
-
-{ #category : 'private' }
-DsRun class >> opening [
-
-	^ Opening ifNil: [ Opening := Mutex new ]
+		  ifFalse: [ Opening critical: aBlock ]
 ]
 
 { #category : 'class initialization' }
 DsRun class >> reset [
 	"The image may be a copy of one where a process was opening a file. That process does not run here."
 
-	Opening := Mutex new
+	Opening := DsLock new
 ]
 
 { #category : 'operations' }
@@ -76,7 +77,7 @@ DsRun class >> suspend: aProcess [
 	| isDone |
 	isDone := Semaphore new.
 	[
-		self opening critical: [ aProcess suspend ].
+		Opening critical: [ aProcess suspend ].
 		isDone signal ] forkNamed: 'Stopping a task'.
 	(isDone waitTimeoutMilliseconds: 1000) ifTrue: [ aProcess suspend ]
 ]
@@ -85,7 +86,7 @@ DsRun class >> suspend: aProcess [
 DsRun class >> terminate: aProcess [
 	"End a process that runs a task, but not while it opens a file."
 
-	self opening critical: [ aProcess terminate ]
+	Opening critical: [ aProcess terminate ]
 ]
 
 { #category : 'operations' }

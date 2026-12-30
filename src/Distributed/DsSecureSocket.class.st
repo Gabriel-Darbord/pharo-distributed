@@ -80,7 +80,7 @@ DsSecureSocket >> receiveDataInto: aByteArray startingAt: start [
 	"Answer how many bytes came, at least one."
 
 	| count |
-	[ self hasPlainData ] whileFalse: [ self receiveMore ].
+	[ self hasPlainData ] whileFalse: [ self receivePlainData ].
 	count := plainEnd - plainStart + 1 min: aByteArray size - start + 1.
 	aByteArray
 		replaceFrom: start
@@ -94,10 +94,27 @@ DsSecureSocket >> receiveDataInto: aByteArray startingAt: start [
 { #category : 'private' }
 DsSecureSocket >> receiveMore [
 
+	session receive: arriving count: self receiveSome
+]
+
+{ #category : 'private' }
+DsSecureSocket >> receivePlainData [
+	"Only when all plain data was taken."
+
+	| count |
+	count := self receiveSome.
+	plainStart := 1.
+	plainEnd := session receive: arriving count: count decryptInto: plain
+]
+
+{ #category : 'private' }
+DsSecureSocket >> receiveSome [
+	"Wait for bytes of the network. Answer how many came."
+
 	| count |
 	count := socket receiveDataInto: arriving startingAt: 1.
 	count = 0 ifTrue: [ ConnectionClosed signal: 'The other side closed the connection' ].
-	session receive: arriving count: count
+	^ count
 ]
 
 { #category : 'accessing' }
@@ -188,5 +205,5 @@ DsSecureSocket >> waitForDataFor: seconds [
 
 	[ self hasPlainData ] whileFalse: [
 			socket waitForDataFor: seconds.
-			self receiveMore ]
+			self receivePlainData ]
 ]

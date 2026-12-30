@@ -39,7 +39,8 @@ Metacello new
 ```
 
 This loads the group `default`. The others are `tests`, `benchmarks`,
-`checks`, and `all`.
+`checks`, and `all`. The group `interleavings` has tests that load another project:
+[Tests and checks](docs/checks.md) says which.
 
 ## When a plain loop is faster
 
@@ -99,7 +100,7 @@ Other works with the same aim, as they were in December 2026:
 - [Keeping a result](docs/keeping.md): when it is faster to keep partitions in
   the workers, and when it is not
 - [Pools and tasks](docs/tasks.md): single tasks, what can be sent, memory and
-  time limits, lost workers
+  time limits, lost workers, and what you may stop
 - [Several machines](docs/machines.md): how workers join, what is protected,
   and what is not
 - [Windows](docs/windows.md): what is different there

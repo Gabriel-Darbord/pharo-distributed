@@ -20,7 +20,9 @@ the pool sends, one sends a sign of life each second, and one runs the task, wit
 a lower priority. So a task can be cancelled while it runs.
 
 In the pool, one process changes everything: the dispatcher. The others give it
-blocks to run, so there is no lock.
+blocks to run, so the state of the pool needs no lock. [Processes that are
+stopped](#processes-that-are-stopped) says where there are locks, and why they are not
+those of Pharo.
 
 Virtual machines look at their sockets only when the image has nothing to do.
 `DsSocketPoller` lets the image do nothing for a moment, again and again, so that
@@ -172,6 +174,53 @@ What was refused:
   memory. On Windows, an OpenSSL that is installed apart from Pharo would no longer
   be found. And today the library needs nothing but Pharo.
 
+## Processes that are stopped
+
+A time limit or `terminate` can stop a process of the user at any moment, also when it
+is inside of the library. [Pools and tasks](tasks.md#stopping-a-process-that-uses-a-pool)
+says what is promised then. Three things in Pharo break when that happens:
+
+- **`Mutex`.** A process that a time limit stops while it waits for its turn gives back
+  a turn that it never had. From then on two processes can be inside. When the limit
+  falls into the end of `critical:`, the turn is never given back.
+- **`ensure:`.** A time limit is an exception that comes from another process. It can
+  come while the block of the `ensure:` runs, and the rest of that block is then left out.
+- **`AtomicSharedQueue`.** A process that is stopped in `nextPut:` can leave the queue
+  cut in two. Who reads it then waits for ever.
+
+So the library does not try to survive a stop in the middle of a change. It makes each
+change in a process that nobody else knows, and that nobody stops:
+
+- **`DsUndisturbed`** runs a block in such a process, while the process of the user
+  waits. When that one is stopped, the block goes on to its end. The priority of the new
+  process is higher by one, so the block most often ends before anything else runs.
+  `evaluate:thenAlways:` does the work of `ensure:`: the process for the end is there
+  from the beginning.
+- **`DsLock`** is a `Mutex` that only such processes enter. A block whose process was
+  stopped before its turn is left out.
+- **`DsQueue`** has no lock. It is a chain, and who adds to it sets one variable. Pharo
+  changes the active process only at a message or at a jump back, so no other process
+  comes between a comparison with `==` and the assignment after it.
+
+These blocks are short, and they are never those of the user, because nobody could stop
+them. A task, or a wait for a result, stays in the process of the user.
+
+A new process for each change costs some microseconds. That is why a task takes as few of
+them as it can: for example, a connection with TLS receives and decrypts in one.
+
+What was refused:
+
+- **`H2Lock` of [pharo-http2](https://github.com/Gabriel-Darbord/pharo-http2)**, which
+  remembers who holds it. At its commit `f89ab07`, a limit that falls into the end of the
+  lock still leaves it taken for ever, as with `Mutex`. The test
+  `testIsFreeWhereverATimeLimitFalls` of `DsLockTest` looks for that.
+- **To close a connection when a process is stopped in the middle of a message.** The
+  worker would be lost, and its work done again, for each time limit that comes too
+  early.
+
+[Tests and checks](checks.md#processes-that-are-stopped) says how this is searched for
+faults.
+
 ## Failures
 
 - A lost task runs again on another worker.
@@ -179,11 +228,15 @@ What was refused:
   then the task that wanted to read it.
 - Each attempt has a number. What comes from an attempt that nobody waits for is
   dropped, and its files are removed.
+- A task that was cancelled may write a file after its job has ended. So the pool looks
+  again when no worker runs a task of that job any more, and removes what is left. The
+  process that was stopped does not wait for this.
 - A worker that is killed may leave files of a kept collection that was dropped a
   moment before. When the pool loses a worker, it removes the files of all
   collections that it does not know.
 - `writeLinesTo:` gives the files their names at the end, so that a failed job
-  leaves none.
+  leaves none. A cancelled task may still make a file. So the job waits until its tasks
+  have ended in the workers, and removes the files after that.
 - A worker that loses its pool ends itself, and removes the directory of the
   pool. If all of them were killed at once, the next pool on the machine removes
   it.

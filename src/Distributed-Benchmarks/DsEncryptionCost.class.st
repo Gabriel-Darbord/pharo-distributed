@@ -81,7 +81,7 @@ DsEncryptionCost >> measureListening: listenSelector joining: joinSelector [
 		  self measureIn: pool ] ensure: [
 			  pool stop.
 			  processes do: [ :each | each kill ].
-			  directory ensureDeleteAll ]
+			  DsSystem current insist: [ directory ensureDeleteAll ] ]
 ]
 
 { #category : 'measuring' }
