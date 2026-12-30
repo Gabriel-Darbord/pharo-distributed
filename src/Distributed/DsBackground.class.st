@@ -36,13 +36,18 @@ DsBackground >> endWithoutValue [
 
 { #category : 'initialization' }
 DsBackground >> start: aBlock priority: anInteger [
-	"The block may also end its process itself, or somebody else ends it. Nobody would wait for a value then."
+	"I end when the block has left nothing behind. The block that handles an error runs before that, while the job of the block is still open: so it only remembers the error. The block may also end its process itself, or somebody else ends it. Nobody would wait for a value then."
 
 	process := [
 		           [
-			           [ self end: #read with: aBlock value ]
-				           on: Error
-				           do: [ :error | self fail: error freeze ] ] ensure: [ self endWithoutValue ] ] newProcess.
+			           | value failure |
+			           value := aBlock
+				                    on: Error
+				                    do: [ :error |
+						                    failure := error freeze.
+						                    nil ].
+			           failure ifNil: [ self end: #read with: value ] ifNotNil: [ self fail: failure ] ] ensure: [ self endWithoutValue ] ]
+		           newProcess.
 	process
 		name: 'Distributed: in the background';
 		priority: anInteger;
