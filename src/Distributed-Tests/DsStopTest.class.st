@@ -87,6 +87,22 @@ DsStopTest >> testBackgroundBlockThatEndsItsProcessHasAnEnd [
 	self assert: future error class equals: DsCancelled
 ]
 
+{ #category : 'tests - futures' }
+DsStopTest >> testCancelStopsTheTaskWhenWhoeverCancelsIsStopped [
+	"The one that is stopped waits in an action of the future: the pool has not been told yet."
+
+	| future leave pool |
+	leave := Semaphore new.
+	pool := DsCancelledFutures new.
+	future := DsFuture new.
+	future
+		setPool: pool;
+		whenDone: [ :ended | leave wait ].
+	[ future cancel ] valueWithin: 10 milliSeconds onTimeout: [ ].
+	leave signal.
+	self assert: (pool waitFor: future)
+]
+
 { #category : 'tests - kept' }
 DsStopTest >> testCancelledTaskGivesBackWhatItReserved [
 
@@ -204,4 +220,20 @@ DsStopTest >> testTaskGivenToAPoolThatStopsHasAnEnd [
 	future := pool submitTask: task.
 	self assert: (future waitAtMost: 5 seconds).
 	self assert: future error class equals: DsCancelled
+]
+
+{ #category : 'tests - pools' }
+DsStopTest >> testWritesAllLinesOrNoneWhenStopped [
+	"Stopped when the first file has its name and the others have not."
+
+	| pool target writer |
+	pool := self newPool.
+	target := directory / 'lines'.
+	pool start.
+	writer := [ (pool partition: (1 to: 100) into: 100) writeLinesTo: target ] forkAt: Processor activePriority - 1.
+	[
+		[ writer isTerminated or: [ target exists and: [ target files anySatisfy: [ :each | each basename beginsWith: 'part-' ] ] ] ]
+			whileFalse: [ 1 milliSecond wait ].
+		writer terminate ] ensure: [ pool stop ].
+	self assert: target files size equals: 100
 ]

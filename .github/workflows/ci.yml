@@ -58,13 +58,49 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         timeout-minutes: 20
 
+  # The file handles, the processes and the libraries are those of macOS here. One
+  # version is enough, for the same reason.
+  macos:
+    needs: changes
+    if: needs.changes.outputs.pharo == 'true'
+    runs-on: macos-latest
+    name: Pharo64-14 on macOS
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hpi-swa/setup-smalltalkCI@bd371622e26479466c994aa017a562df71b26957 # 1.6.4
+        with:
+          smalltalk-image: Pharo64-14
+      - run: smalltalkci -s Pharo64-14
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        timeout-minutes: 20
+
+  # Searches for races with pharo-interleavings, at a commit that the baseline
+  # names. It needs no network and no other image, so one system is enough.
+  interleavings:
+    needs: changes
+    if: needs.changes.outputs.pharo == 'true'
+    runs-on: ubuntu-latest
+    name: Interleavings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hpi-swa/setup-smalltalkCI@bd371622e26479466c994aa017a562df71b26957 # 1.6.4
+        with:
+          smalltalk-image: Pharo64-14
+      - run: smalltalkci -s Pharo64-14 .interleavings.smalltalk.ston
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        timeout-minutes: 15
+
   # The one check to require: it passes when every job above passed, or was
   # skipped because the change touches nothing it reads. A skipped matrix job
   # reports under its unexpanded name, so requiring the matrix's own names
   # would wait forever.
   gate:
     name: All jobs passed
-    needs: [changes, build, windows]
+    needs: [changes, build, windows, macos, interleavings]
     if: always()
     runs-on: ubuntu-latest
     steps:

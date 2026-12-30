@@ -4,9 +4,9 @@ I hand objects from some processes to one other, in their order.
 	| queue |
 	queue := DsQueue new.
 	[ queue nextPut: 3 ] fork.
-	queue next. """"waits: 3""""
+	queue next. ""waits: 3""
 
-A process can be stopped at any moment while it puts something into me: I then have it, or I do not, and the others go on. Two queues of Pharo do not allow that. An AtomicSharedQueue has two parts for a moment, and nobody gets what comes after when its process is stopped then. It can also lose the signal for the process that waits, when something comes just as that process sees that there is nothing.
+A process can be stopped at any moment while it puts something into me: I then have it, or I do not, and the others go on. The AtomicSharedQueue of Pharo does not promise that. When a process is stopped while it puts something there, the queue can stay cut in two parts, and nobody gets what comes later. It can also lose the signal for the process that waits, when something comes just as that process sees that there is nothing.
 "
 Class {
 	#name : 'DsQueue',

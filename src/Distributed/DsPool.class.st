@@ -206,14 +206,14 @@ DsPool >> assign [
 DsPool >> begin [
 	"I count as running before anything can arrive, and what arrives early waits for the dispatcher."
 
-	directory := DsPoolDirectory createIn: (parentDirectory ifNil: [ FileLocator temp asFileReference ]).
+	directory := self newDirectory.
 	events := DsQueue new.
 	isRunning := true.
 	[ self open ]
 		on: Error
 		do: [ :error |
 				self leaveWorkers: 'The pool could not start'.
-				directory ensureDeleteAll.
+				self removeDirectory.
 				error pass ].
 	self class running add: self.
 	self dispatch: [ self fillWorkers ]
@@ -408,7 +408,7 @@ DsPool >> end [
 	self failAll: 'The pool was stopped'.
 	workers := OrderedCollection new.
 	launcher close.
-	DsSystem current removeWithOpenFiles: directory
+	self removeDirectory
 ]
 
 { #category : 'private' }
@@ -852,6 +852,12 @@ DsPool >> newDataFetcher [
 	^ DsDataFetcher handshake: (joinSecret ifNotNil: [ self joinHandshake ]) name: 'pool'
 ]
 
+{ #category : 'private' }
+DsPool >> newDirectory [
+
+	^ DsPoolDirectory createIn: (parentDirectory ifNil: [ FileLocator temp asFileReference ])
+]
+
 { #category : 'private - dispatcher' }
 DsPool >> newId [
 
@@ -869,28 +875,10 @@ DsPool >> newestJob [
 { #category : 'private' }
 DsPool >> open [
 
-	| secret |
-	secret := DsHandshake newSecret.
-	listeners := OrderedCollection with: (DsListener
-			              address: #[ 127 0 0 1 ]
-			              port: 0
-			              secret: secret
-			              do: [ :connection :role :name |
-			              self welcome: connection with: [ self connected: connection as: role name: name ] ]).
-	launcher := DsLauncher
-		            directory: directory
-		            memory: memoryLimit
-		            port: listeners first port
-		            secret: secret.
-	launcher
-		imageFile: imageFile;
-		open.
-	joinSecret ifNotNil: [ self openForOtherMachines ].
+	self openNetwork.
 	lastTick := Time millisecondClockValue.
 	dispatcher := [ self runEvents ] forkAt: Processor userInterruptPriority named: 'Dispatcher of a pool'.
 	ticker := [ self tickForever ] forkAt: Processor userInterruptPriority named: 'Clock of a pool'.
-	poller := DsSocketPoller new.
-	poller start.
 	self watchCode
 ]
 
@@ -909,6 +897,30 @@ DsPool >> openForOtherMachines [
 		              address: joinAddress
 		              port: 0
 		              handshake: self joinHandshake
+]
+
+{ #category : 'private' }
+DsPool >> openNetwork [
+
+	| secret |
+	secret := DsHandshake newSecret.
+	listeners := OrderedCollection with: (DsListener
+			              address: #[ 127 0 0 1 ]
+			              port: 0
+			              secret: secret
+			              do: [ :connection :role :name |
+			              self welcome: connection with: [ self connected: connection as: role name: name ] ]).
+	launcher := DsLauncher
+		            directory: directory
+		            memory: memoryLimit
+		            port: listeners first port
+		            secret: secret.
+	launcher
+		imageFile: imageFile;
+		open.
+	joinSecret ifNotNil: [ self openForOtherMachines ].
+	poller := DsSocketPoller new.
+	poller start
 ]
 
 { #category : 'collections' }
@@ -1057,6 +1069,12 @@ DsPool >> remove: aWorker [
 	aWorker isLocal
 		ifTrue: [ DsKeptStore removeDirectoriesIn: directory besides: (kept collect: [ :each | each id ]) ]
 		ifFalse: [ kept do: [ :each | each forgetStorage: aWorker storage path: nil ] ]
+]
+
+{ #category : 'private' }
+DsPool >> removeDirectory [
+
+	DsSystem current removeWithOpenFiles: directory
 ]
 
 { #category : 'jobs' }

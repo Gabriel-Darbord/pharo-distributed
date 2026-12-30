@@ -31,10 +31,11 @@ Class {
 DsFuture >> cancel [
 	"Stop the task when it still runs. Who waits for its value gets a DsCancelled."
 
-	self fail: (DsCancelled new
-			 messageText: 'The task was cancelled';
-			 yourself).
-	pool ifNotNil: [ pool cancel: self ]
+	DsUndisturbed value: [
+			self fail: (DsCancelled new
+					 messageText: 'The task was cancelled';
+					 yourself).
+			pool ifNotNil: [ pool cancel: self ] ]
 ]
 
 { #category : 'private - ending' }
