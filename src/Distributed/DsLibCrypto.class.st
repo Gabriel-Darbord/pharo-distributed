@@ -143,6 +143,13 @@ DsLibCrypto >> sign: certificate with: key [
 	^ self ffiCall: #( int X509_sign #( void * certificate , void * key , NULL ) )
 ]
 
+{ #category : 'buffers' }
+DsLibCrypto >> sizeOf: buffer [
+	"How many bytes nobody has read yet."
+
+	^ self ffiCall: #( size_t BIO_ctrl_pending #( void * buffer ) )
+]
+
 { #category : 'keys' }
 DsLibCrypto >> stretch: secret size: secretSize salt: salt size: saltSize cost: cost blockSize: blockSize parallel: parallel memory: memory into: key size: keySize [
 	"scrypt (RFC 7914)."

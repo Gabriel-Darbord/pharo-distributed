@@ -113,6 +113,24 @@ DsInterleavingsTest >> testFutureEvaluatesEachActionOnce [
 			self assert: count equals: 1 ]
 ]
 
+{ #category : 'tests - futures' }
+DsInterleavingsTest >> testFutureGivesOneValueToAll [
+	"The value is read from its bytes when somebody asks for it. All get the same array, also when one of them is stopped while it reads."
+
+	| bytes |
+	bytes := DsSerializer bytesOf: #( 1 2 3 ).
+	self assertInterleavings: [
+			| future values |
+			future := DsFuture new.
+			future succeedWithBytes: bytes.
+			values := {
+				          [ future value ].
+				          [ future value ].
+				          [ self stopSoon: [ future value ] ] } inParallel.
+			self assert: values first equals: #( 1 2 3 ).
+			self assert: values second identicalTo: values first ]
+]
+
 { #category : 'tests - locks' }
 DsInterleavingsTest >> testLockLetsOneProcessIn [
 

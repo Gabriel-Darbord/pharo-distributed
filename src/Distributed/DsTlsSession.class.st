@@ -19,7 +19,8 @@ Class {
 		'output',
 		'isEstablished',
 		'failure',
-		'bytesUnderKey'
+		'bytesUnderKey',
+		'isDrained'
 	],
 	#category : 'Distributed-Encryption',
 	#package : 'Distributed',
@@ -78,9 +79,14 @@ DsTlsSession >> crypto [
 
 { #category : 'data' }
 DsTlsSession >> decryptInto: aByteArray [
-	"Answer how many bytes there are, at most those of one record. 0 means that more has to come first."
+	"Answer how many bytes there are, at most those of one record. 0 means that more has to come first. I remember when all that came was read, so that OpenSSL is not asked in vain after each frame. The array must have room for a whole record: OpenSSL would keep the rest where I do not see it."
 
-	^ self attempt: [ :address | self ssl read: address into: aByteArray count: aByteArray size ]
+	isDrained ifTrue: [ ^ 0 ].
+	^ self attempt: [ :address |
+			  | count |
+			  count := self ssl read: address into: aByteArray count: aByteArray size.
+			  isDrained := count > 0 and: [ (self crypto sizeOf: input) = 0 ].
+			  count ]
 ]
 
 { #category : 'data' }
@@ -120,6 +126,7 @@ DsTlsSession >> initialize [
 
 	super initialize.
 	isEstablished := false.
+	isDrained := false.
 	bytesUnderKey := 0
 ]
 
@@ -144,7 +151,18 @@ DsTlsSession >> protocol [
 { #category : 'network' }
 DsTlsSession >> receive: aByteArray count: count [
 
-	self whileOpen: [ :address | self crypto write: input from: aByteArray count: count ]
+	self whileOpen: [ :address |
+			isDrained := false.
+			self crypto write: input from: aByteArray count: count ]
+]
+
+{ #category : 'data' }
+DsTlsSession >> receive: bytes count: count decryptInto: aByteArray [
+	"Both at once, with one DsUndisturbed for the two locks. Answer how many bytes there are, as #decryptInto:."
+
+	^ DsUndisturbed value: [
+			  self receive: bytes count: count.
+			  self decryptInto: aByteArray ]
 ]
 
 { #category : 'private' }

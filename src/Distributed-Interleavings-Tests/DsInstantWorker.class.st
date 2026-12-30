@@ -1,5 +1,5 @@
 "
-I stand for a worker that answers each task in a process of its own, without a network. The value of every task is the one that my class holds as bytes.
+I stand for a worker that answers each task in a process of its own, without a network. The answer has no bytes: ask whether the future has ended, not for its value.
 "
 Class {
 	#name : 'DsInstantWorker',

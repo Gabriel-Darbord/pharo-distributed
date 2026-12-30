@@ -132,14 +132,17 @@ DsFuture >> value [
 
 { #category : 'private' }
 DsFuture >> valueNow [
+	"Whoever comes first reads the bytes, and all get the same object. Two processes may read them at the same moment. Then the first one that has read them says what the value is: no message comes between the last comparison and the assignments. A process that is stopped while it reads has changed nothing."
 
+	| bytes value |
 	state = #failed ifTrue: [ ^ result copy signal ].
-	state = #read ifTrue: [ ^ result ].
-	^ guard critical: [
-			  state = #received ifTrue: [
-					  result := DsSerializer objectFrom: result.
-					  state := #read ].
-			  result ]
+	state == #received ifFalse: [ ^ result ].
+	bytes := result.
+	value := DsSerializer objectFrom: bytes.
+	state == #received ifTrue: [
+			result := value.
+			state := #read ].
+	^ result
 ]
 
 { #category : 'accessing' }
