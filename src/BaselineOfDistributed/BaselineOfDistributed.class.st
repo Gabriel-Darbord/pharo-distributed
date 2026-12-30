@@ -28,7 +28,7 @@ BaselineOfDistributed >> baseline: spec [
 				package: 'Distributed-Hadoop' with: [ spec requires: #( 'Distributed' ) ];
 				package: 'Distributed-Benchmarks' with: [ spec requires: #( 'Distributed' ) ];
 				package: 'Distributed-Checks' with: [ spec requires: #( 'Distributed' ) ];
-				package: 'Distributed-Tests' with: [ spec requires: #( 'Distributed' ) ];
+				package: 'Distributed-Tests' with: [ spec requires: #( 'Distributed' 'Distributed-Checks' ) ];
 				package: 'Distributed-Hadoop-Tests' with: [ spec requires: #( 'Distributed-Hadoop' ) ];
 				package: 'Distributed-Interleavings-Tests' with: [ spec requires: #( 'Distributed-Tests' 'Interleavings' ) ].
 			spec

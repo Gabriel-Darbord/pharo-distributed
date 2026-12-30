@@ -30,10 +30,34 @@ DsLineOutput >> createFileFor: aRun [
 			   (DsHandshake randomBytes: 6) hex })
 ]
 
+{ #category : 'testing' }
+DsLineOutput >> hasFilesOfItsOwn [
+
+	^ true
+]
+
 { #category : 'accessing' }
 DsLineOutput >> label [
 
 	^ 'write lines to ' , directory displayString
+]
+
+{ #category : 'files' }
+DsLineOutput >> nameFiles: someNames [
+	"Tell that the files are complete. They are in the order of the partitions."
+
+	| parent |
+	parent := directory asFileReference.
+	someNames doWithIndex: [ :each :index |
+		DsSystem current insist: [ parent / each renameTo: ('part-{1}.txt' format: { (index printPaddedWith: $0 to: 5) }) ] ]
+]
+
+{ #category : 'files' }
+DsLineOutput >> removeUnfinished [
+	"Remove the files that did not get their name."
+
+	directory asFileReference files do: [ :each |
+		(each basename beginsWith: '_') ifTrue: [ DsSystem current insist: [ each ensureDelete ] ] ]
 ]
 
 { #category : 'initialization' }

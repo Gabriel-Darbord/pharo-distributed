@@ -1350,6 +1350,17 @@ DsPool >> waitForEndOf: processes [
 	[ Time millisecondClockValue < end and: [ processes anySatisfy: [ :each | each isRunning ] ] ] whileTrue: [ 10 milliSeconds wait ]
 ]
 
+{ #category : 'private' }
+DsPool >> waitForTasksOf: programs [
+	"Wait until no worker runs a task with one of these programs. The tasks were cancelled: a worker that does not stop its task is ended some seconds later. When I stop, my workers have ended after that."
+
+	[
+		[ self ask: [ self runningAttempts anySatisfy: [ :each | programs includes: each task program ] ] ] whileTrue: [
+			5 milliSeconds wait ] ]
+		on: DsError
+		do: [ :error | switching critical: [ "I have stopped" ] ]
+]
+
 { #category : 'starting and stopping' }
 DsPool >> waitForWorkers: count within: aDuration [
 	"Wait until that many workers can take a task. Not needed for the workers of this machine: the tasks wait for them."

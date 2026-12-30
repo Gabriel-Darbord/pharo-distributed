@@ -9,6 +9,13 @@ Class {
 	#tag : 'Steps'
 }
 
+{ #category : 'testing' }
+DsOutput >> hasFilesOfItsOwn [
+	"Whether my tasks write files for the user, outside the directories of the pool. If so, I understand #nameFiles: and #removeUnfinished."
+
+	^ false
+]
+
 { #category : 'accessing' }
 DsOutput >> label [
 	"Answer what a plan shows."

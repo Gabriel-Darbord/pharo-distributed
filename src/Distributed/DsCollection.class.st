@@ -604,17 +604,10 @@ DsCollection >> with: aStep [
 DsCollection >> writeLinesTo: aDirectory [
 	"Write each element as a line of text in UTF-8, in one file for each partition: part-00001.txt and so on, in their order. The directory must be new or empty. The files have these names when all of them are complete, and none is left when the job fails or is stopped."
 
-	| directory names |
+	| directory |
 	directory := aDirectory asFileReference asAbsolute.
 	(directory exists and: [ directory hasChildren ]) ifTrue: [ DsError signal: 'There is something in ' , directory fullName ].
 	directory ensureCreateDirectory.
-	DsUndisturbed
-		evaluate: [
-				names := (self jobFor: (DsLineOutput directory: directory distributedLocation)) run.
-				DsUndisturbed value: [
-						names doWithIndex: [ :each :index |
-							DsSystem current insist: [ directory / each renameTo: ('part-{1}.txt' format: { (index printPaddedWith: $0 to: 5) }) ] ] ] ]
-		thenAlways: [
-		directory files do: [ :each | (each basename beginsWith: '_') ifTrue: [ DsSystem current insist: [ each ensureDelete ] ] ] ].
+	(self jobFor: (DsLineOutput directory: directory distributedLocation)) writeFiles.
 	^ directory
 ]

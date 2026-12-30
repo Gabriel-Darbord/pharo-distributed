@@ -24,7 +24,8 @@ Class {
 		'stagesOfExchanges',
 		'plan',
 		'state',
-		'finalStage'
+		'finalStage',
+		'naming'
 	],
 	#category : 'Distributed-Jobs',
 	#package : 'Distributed',
@@ -98,6 +99,7 @@ DsJob >> cancel [
 DsJob >> close [
 	"Leave nothing behind: no task that still runs, no program in the workers, no file, no data here. I have no number when I was stopped before I began."
 
+	| removal |
 	state = 'done' ifFalse: [
 			state := isCancelled
 				         ifTrue: [ 'cancelled' ]
@@ -107,9 +109,11 @@ DsJob >> close [
 	futures := IdentitySet new.
 	stages do: [ :stage | stage programs do: [ :each | pool forgetProgram: each ] ].
 	number ifNotNil: [ pool removeFilesOf: self ].
+	removal := self removalOfUnfinishedFiles.
 	plan := self plan.
 	stages do: [ :each | each close ].
-	node := output := finalStage := stagesOfExchanges := nil
+	node := output := finalStage := stagesOfExchanges := nil.
+	removal value
 ]
 
 { #category : 'private' }
@@ -329,6 +333,19 @@ DsJob >> progress [
 	^ (stages inject: 0 into: [ :sum :each | sum + each progress ]) / stages size
 ]
 
+{ #category : 'private' }
+DsJob >> removalOfUnfinishedFiles [
+	"Answer a block for the end, when I have let go of my stages. A task that was cancelled may still make a file, and the process that names the files goes on when the one that waits for it is stopped: the block waits for both."
+
+	| programs files |
+	output hasFilesOfItsOwn ifFalse: [ ^ [ ] ].
+	programs := finalStage programs.
+	files := output.
+	^ [
+		  pool waitForTasksOf: programs.
+		  naming critical: [ files removeUnfinished ] ]
+]
+
 { #category : 'printing' }
 DsJob >> report [
 	"Answer a text with the time and the sizes of each stage, and its slowest task."
@@ -376,6 +393,7 @@ DsJob >> setPool: aPool node: aNode output: anOutput [
 	output := anOutput.
 	isCancelled := false.
 	events := DsQueue new.
+	naming := DsLock new.
 	futures := IdentitySet new.
 	stages := #(  ).
 	stagesOfExchanges := IdentityDictionary new.
@@ -451,4 +469,15 @@ DsJob >> valuesFrom: start to: stop [
 	last want: (start to: stop).
 	self complete: last.
 	^ (start to: stop) collect: [ :index | (last results at: index) value ]
+]
+
+{ #category : 'running' }
+DsJob >> writeFiles [
+	"Have the tasks of the last stage write their files. These get their names when all of them are complete: all, or none when I am stopped before."
+
+	self execute: [
+			| names |
+			self complete: finalStage.
+			names := finalStage values.
+			naming critical: [ output nameFiles: names ] ]
 ]

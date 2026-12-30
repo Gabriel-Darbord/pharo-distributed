@@ -137,6 +137,26 @@ DsStopTest >> testConnectionEndsWhenItsReaderIsStoppedInAMessage [
 	self should: [ connection nextFrame ] raise: ConnectionClosed
 ]
 
+{ #category : 'tests - pools' }
+DsStopTest >> testFilesGetTheirNamesBeforeTheOthersAreRemoved [
+	"Stopped while the files get their names. That goes on, and the end of the job must wait for it."
+
+	| pool target output writer |
+	pool := self newPool.
+	target := directory / 'lines'.
+	output := DsSlowLineOutput directory: target distributedLocation.
+	pool start.
+	[
+		target ensureCreateDirectory.
+		writer := [ (DsJob pool: pool node: (pool partition: (1 to: 3) into: 3) node output: output) writeFiles ] forkAt:
+			          Processor activePriority - 1.
+		[ writer isTerminated or: [ output isNaming ] ] whileFalse: [ 1 milliSecond wait ].
+		writer terminate ] ensure: [ pool stop ].
+	self
+		assertCollection: (target files collect: [ :each | each basename ])
+		hasSameElements: #( 'part-00001.txt' 'part-00002.txt' 'part-00003.txt' )
+]
+
 { #category : 'tests - connections' }
 DsStopTest >> testMessageIsSentAsAWholeWhenItsSenderIsStopped [
 
@@ -205,6 +225,24 @@ DsStopTest >> testPoolWhoseStartIsStoppedLeavesNothing [
 			[ pool start ] valueWithin: milliseconds milliSeconds onTimeout: [ ].
 			pool stop ].
 	self deny: directory hasChildren
+]
+
+{ #category : 'tests - pools' }
+DsStopTest >> testStoppedWriterWaitsForItsTasks [
+	"A task that was cancelled takes a moment to stop, and may make a file until then."
+
+	| pool target output writer |
+	pool := self newPool.
+	target := directory / 'lines'.
+	output := DsSlowLineOutput directory: target distributedLocation.
+	pool start.
+	[
+		target ensureCreateDirectory.
+		writer := [ (DsJob pool: pool node: (pool partition: #( 1 )) node output: output) writeFiles ] fork.
+		[ pool ask: [ pool runningAttempts isEmpty ] ] whileTrue: [ 10 milliSeconds wait ].
+		writer terminate.
+		self assertEmpty: (pool ask: [ pool runningAttempts ]).
+		self assertEmpty: target files ] ensure: [ pool stop ]
 ]
 
 { #category : 'tests - pools' }
