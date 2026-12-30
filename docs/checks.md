@@ -9,7 +9,14 @@ programs, and measure it. They need more time, and some need Docker or
 Load the group `tests`, then run the packages `Distributed-Tests` and
 `Distributed-Hadoop-Tests` in the test runner. They use at most four workers at
 once. CI runs them on Linux for each version that the README names, and on Windows
-for one of them.
+and macOS for one of them.
+
+The group `interleavings` adds the package `Distributed-Interleavings-Tests`, and loads
+[pharo-interleavings](https://github.com/Gabriel-Darbord/pharo-interleavings) from GitHub.
+These tests simulate two or three processes, and try the orders in which they can run. In
+some of them a process is stopped, at each of its steps. They look at the end of a
+future, at kept results, at the queue, and at the end of a pool. Each test searches for some
+seconds. `DsInterleavingsTest seconds: 60` lets each of them search for a minute.
 
 ## The answers of another engine
 
@@ -87,6 +94,20 @@ the results. They run on Windows too.
 This one kills workers during the page rank above, a hundred times over, with too little
 memory for what it keeps. It takes about an hour. Each run has a number, which decides
 when a worker dies and which one, so that a run can be done again.
+
+## Processes that are stopped
+
+```smalltalk
+DsStopCheck new run: 30
+```
+
+It answers a text. In each round, 16 processes use one pool at the same time, whose
+workers join with TLS. They send tasks, exchange, sort, keep results and write files. Most
+of them get a time limit that is too short, or are terminated, at a random moment. Each
+answer that comes must be that of a plain loop. At the end of a round the pool must still
+give every answer, and its own end is stopped too. Then the check counts the processes that
+wait for ever, the workers and the directories that are left. A round takes about ten
+seconds. The test `DsStopCheckTest` does two of them, so CI does it too.
 
 ## Speed and memory
 

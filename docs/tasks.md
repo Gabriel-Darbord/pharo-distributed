@@ -122,3 +122,40 @@ with something else:
 future := pool inBackground: [ (pool linesOf: 'words.txt') size ].
 future value
 ```
+
+## Stopping a process that uses a pool
+
+You may stop any process of yours that uses a pool, at any moment: with a time limit,
+with `terminate`, or by closing the debugger. The pool and its connections stay whole,
+and the other processes go on.
+
+```smalltalk
+[ (pool linesOf: 'words.txt') asArray ]
+	valueWithin: 5 seconds
+	onTimeout: [ #(  ) ]
+```
+
+What then happens depends on what the process was doing:
+
+| The process was | What happens |
+| --- | --- |
+| waiting for the result of a collection, such as `asArray` or `size` | The job stops, its tasks are cancelled, and its files are removed. |
+| waiting for the `value` of a future | The task goes on, and others can still ask for the value. Send `cancel` to the future to end the task. |
+| in `submit:` | The task was given to the pool or it was not. Nobody has its future, so its result is lost. |
+| in `writeLinesTo:` | All the files are there with their names, or none. |
+| in `saved` | The files that are there already are removed. |
+| in the block of `DsPool workers: 4 do:` | The pool stops. |
+| in `start` of a pool | The pool runs, or it leaves nothing. |
+| in `stop` of a pool | The pool still stops as a whole. |
+
+- **The limit is not exact.** The process first cleans up. This takes some
+  milliseconds most of the time. It takes seconds when a pool starts or stops, or when
+  a task does not stop at once.
+- **Prefer `workers:do:`** when the limit is around the whole use of a pool. After
+  `pool := DsPool workers: 4` the limit can come when the pool runs and the variable
+  does not have it yet. Then nobody can send it `stop`. It ends with your image.
+- **Leave the processes of the library alone.** They have names such as
+  `Dispatcher of a pool` in the process browser. When you end one of them, its pool
+  does not work any more.
+- **Your own blocks get no such care.** When a process of yours is stopped inside of a
+  `Mutex` of your own, that lock has the limits of Pharo.
