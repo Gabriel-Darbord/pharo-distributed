@@ -3,7 +3,7 @@ I stop processes at random moments while they use a pool whose workers join with
 
 	DsStopCheck new run: 10
 
-In each round, some processes ask the same pool at the same time, again and again. Each one sends small tasks and long texts, exchanges, sorts, keeps results and writes files. Most of the time it gets a time limit that is too short, or it is terminated. Else it waits for its answer, which must be that of a plain loop. Then every case must still give its answer, the pool is stopped by a process that is stopped itself, and nothing may be left: no process that waits, no worker and no file. At last, a pool of this machine is stopped while it starts.
+In each round, some processes ask the same pool at the same time, again and again. Each one sends small tasks and long texts, exchanges, sorts, keeps and saves results and writes files. Most of the time it gets a time limit that is too short, or it is terminated. Else it waits for its answer, which must be that of a plain loop. Then every case must still give its answer, and the files of the jobs that are over must go. The pool is stopped by a process that is stopped itself, and nothing may be left: no process that waits, no worker and no file. At last, a pool of this machine is stopped while it starts.
 
 I answer a text with what I counted. It ends with the first things that were wrong, if there are any. With #seed: the choices are the same again, but the moments are not: they depend on the machine.
 "
@@ -61,6 +61,19 @@ DsStopCheck >> checkFiles [
 				wrong add: ('{1} of {2} files' format: {
 							 count.
 							 self fileCount }) ]
+]
+
+{ #category : 'workers' }
+DsStopCheck >> checkLeftovers [
+	"Whoever was stopped leaves nothing, although the pool goes on. What nobody holds any more goes with the garbage."
+
+	| remaining |
+	self
+		waitUntil: [
+				Smalltalk garbageCollect.
+				(remaining := self leftovers) isEmpty ]
+		before: Time millisecondClockValue + 20000.
+	left := left + remaining size
 ]
 
 { #category : 'workers' }
@@ -124,6 +137,16 @@ DsStopCheck >> keptSumOf: numbers [
 	^ [ kept sum ] ensure: [ kept drop ]
 ]
 
+{ #category : 'workers' }
+DsStopCheck >> leftovers [
+	"The directories of the jobs, and those of the kept collections that nobody holds any more. The pool and each worker have some."
+
+	| own |
+	own := DsKeptStore directoryNameOf: shared kept id.
+	^ (directory directories flatCollect: [ :each | each directories ]) select: [ :each |
+		  (each basename beginsWith: 'job-') or: [ (each basename beginsWith: 'kept-') and: [ each basename ~= own ] ] ]
+]
+
 { #category : 'cases' }
 DsStopCheck >> newCases [
 	"What a user asks, each with the answer of a plain loop."
@@ -138,6 +161,7 @@ DsStopCheck >> newCases [
 		  ([ (pool inBackground: [ self sumsOf: numbers ]) value ] -> (self plainSumsOf: numbers)).
 		  ([ (pool partition: numbers into: 5) sorted asArray ] -> numbers sorted asArray).
 		  ([ self keptSumOf: numbers ] -> (numbers sum * 3)).
+		  ([ ((pool partition: numbers into: 4) collect: [ :each | each * 5 ]) saved sum ] -> (numbers sum * 5)).
 		  ([ shared sum + shared size ] -> 50025000).
 		  ([ self writtenLinesOf: numbers ] -> (numbers collect: [ :each | each printString ])) }
 ]
@@ -213,6 +237,7 @@ DsStopCheck >> round [
 	[
 		self evaluateTogether: ((1 to: userCount) collect: [ :each | [ self use ] ]).
 		self evaluateTogether: (cases collect: [ :each | [ self answer: each ] ]).
+		self checkLeftovers.
 		self stopPool.
 		self checkFiles ] ensure: [ self close ]
 ]

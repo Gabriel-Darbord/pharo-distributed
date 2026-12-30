@@ -139,11 +139,11 @@ What then happens depends on what the process was doing:
 
 | The process was | What happens |
 | --- | --- |
-| waiting for the result of a collection, such as `asArray` or `size` | The job stops, its tasks are cancelled, and its files are removed. |
+| waiting for the result of a collection, such as `asArray` or `size` | The job stops and its tasks are cancelled. Its files are removed when these tasks have ended. |
 | waiting for the `value` of a future | The task goes on, and others can still ask for the value. Send `cancel` to the future to end the task. |
 | in `submit:` | The task was given to the pool or it was not. Nobody has its future, so its result is lost. |
 | in `writeLinesTo:` | All the files are there with their names, or none. |
-| in `saved` | The files that are there already are removed. |
+| in `saved` | The files that are there already are removed. When all of them were there, they go with the next garbage collection. |
 | in the block of `DsPool workers: 4 do:` | The pool stops. |
 | in `start` of a pool | The pool runs, or it leaves nothing. |
 | in `stop` of a pool | The pool still stops as a whole. |

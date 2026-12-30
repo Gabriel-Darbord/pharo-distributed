@@ -521,16 +521,15 @@ DsCollection >> saved [
 	A program that makes each collection from the one before sends me from time to time: otherwise the history of the last one grows with each round, and one lost worker can make all of it run again.
 	The files go with #drop, when nobody holds the collection any more, or with the pool."
 
-	| saved isComplete |
-	isComplete := false.
+	| saved savedNode |
 	DsUndisturbed
 		evaluate: [
 				saved := DsSaved pool: pool label: node label.
 				pool addKept: saved. "Before its files: the pool removes those of collections that it does not know"
 				(self jobFor: DsSaveOutput new) saveIn: saved.
-				isComplete := true ]
-		thenAlways: [ (isComplete or: [ saved isNil ]) ifFalse: [ saved drop ] ].
-	^ self class pool: pool node: (DsSavedNode saved: saved cut: (node hasCurrentCut ifTrue: [ node cut ]))
+				savedNode := DsSavedNode saved: saved cut: (node hasCurrentCut ifTrue: [ node cut ]) "From now on the files go with the node" ]
+		thenAlways: [ (savedNode isNotNil or: [ saved isNil ]) ifFalse: [ saved drop ] ].
+	^ self class pool: pool node: savedNode
 ]
 
 { #category : 'enumerating' }

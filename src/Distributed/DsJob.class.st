@@ -107,7 +107,7 @@ DsJob >> close [
 	endedAt := DateAndTime now.
 	futures do: [ :each | each isDone ifFalse: [ each cancel ] ].
 	futures := IdentitySet new.
-	stages do: [ :stage | stage programs do: [ :each | pool forgetProgram: each ] ].
+	self programs do: [ :each | pool forgetProgram: each ].
 	number ifNotNil: [ pool removeFilesOf: self ].
 	removal := self removalOfUnfinishedFiles.
 	plan := self plan.
@@ -324,6 +324,13 @@ DsJob >> printOn: aStream [
 		nextPutAll: (stages size = 1
 				 ifTrue: [ ' stage)' ]
 				 ifFalse: [ ' stages)' ])
+]
+
+{ #category : 'accessing' }
+DsJob >> programs [
+	"Those of all my stages, until I am closed."
+
+	^ stages flatCollect: [ :each | each programs ]
 ]
 
 { #category : 'accessing' }

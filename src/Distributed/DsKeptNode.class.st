@@ -60,11 +60,11 @@ DsKeptNode >> hasFixedOrder [
 
 { #category : 'initialization' }
 DsKeptNode >> keep: aKept partitions: anInteger [
-	"When nobody holds me any more, nothing of it stays."
+	"When nobody holds me any more, nothing of it stays. The registry has a lock of Pharo, and all processes use it."
 
 	kept := aKept.
 	count := anInteger.
-	self finalizationRegistry add: self finalizer: aKept
+	DsUndisturbed value: [ self finalizationRegistry add: self finalizer: aKept ]
 ]
 
 { #category : 'accessing' }

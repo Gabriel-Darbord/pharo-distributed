@@ -34,5 +34,5 @@
 - When a pool cannot listen on a port, the error names the port and the reason.
 - A process that uses a pool may be stopped at any moment, by a time limit or by
   `terminate`. Before, two processes could then be inside of one lock, a message could be
-  sent in part, and a pool could stay behind. [Pools and
+  sent in part, and a pool or files of a job could stay behind. [Pools and
   tasks](docs/tasks.md#stopping-a-process-that-uses-a-pool) says what happens now.

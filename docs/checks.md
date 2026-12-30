@@ -105,7 +105,8 @@ It answers a text. In each round, 16 processes use one pool at the same time, wh
 workers join with TLS. They send tasks, exchange, sort, keep results and write files. Most
 of them get a time limit that is too short, or are terminated, at a random moment. Each
 answer that comes must be that of a plain loop. At the end of a round the pool must still
-give every answer, and its own end is stopped too. Then the check counts the processes that
+give every answer, and all files of jobs and collections that nobody has any more must go.
+Then the end of the pool is stopped too. At last the check counts the processes that
 wait for ever, the workers and the directories that are left. A round takes about ten
 seconds. The test `DsStopCheckTest` does two of them, so CI does it too.
 

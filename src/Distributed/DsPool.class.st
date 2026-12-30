@@ -63,7 +63,8 @@ Class {
 		'keptMemory',
 		'codeNumber',
 		'dataServer',
-		'switching'
+		'switching',
+		'leftovers'
 	],
 	#classVars : [
 		'Running'
@@ -208,6 +209,7 @@ DsPool >> begin [
 
 	directory := self newDirectory.
 	events := DsQueue new.
+	leftovers := Dictionary new.
 	isRunning := true.
 	[ self open ]
 		on: Error
@@ -540,6 +542,7 @@ DsPool >> initialize [
 	lostWorkers := OrderedCollection new.
 	jobs := OrderedCollection new.
 	kept := OrderedCollection new.
+	leftovers := Dictionary new.
 	nextId := 0.
 	workerNumber := 0.
 	jobNumber := 0.
@@ -1079,16 +1082,27 @@ DsPool >> removeDirectory [
 
 { #category : 'jobs' }
 DsPool >> removeFilesOf: aJob [
-	"A task that was cancelled a moment ago may still write. What is left then goes with the directory it is in."
+	"Most of them go now. A task that was cancelled a moment ago may still write: the dispatcher removes what is left when such tasks have ended."
 
-	| name files |
+	| name programs |
 	isRunning ifFalse: [ ^ self ].
 	name := aJob directoryName.
-	files := directory / name.
-	self dispatch: [ workers do: [ :each | each isLocal ifFalse: [ each send: #clean id: 0 bytes: name utf8Encoded ] ] ].
-	[ DsSystem current insist: [ files ensureDeleteAll ] ]
+	programs := aJob programs.
+	[ DsSystem current insist: [ (directory / name) ensureDeleteAll ] ]
 		on: Error
-		do: [ :error | self dispatch: [ self tryToRemove: files ] ]
+		do: [ :error | "A task writes in it, or has a file open" ].
+	self dispatch: [
+			leftovers at: name put: programs.
+			self removeLeftovers ]
+]
+
+{ #category : 'jobs' }
+DsPool >> removeLeftovers [
+	"Remove the directories of the jobs that are over and whose tasks have ended, here and on the other machines. One with a file that is still open stays until the next time."
+
+	(leftovers associations reject: [ :each | self runsOneOf: each value ]) do: [ :each |
+			workers do: [ :worker | worker isLocal ifFalse: [ worker send: #clean id: 0 bytes: each key utf8Encoded ] ].
+			(self tryToRemove: directory / each key) ifTrue: [ leftovers removeKey: each key ] ]
 ]
 
 { #category : 'private - code' }
@@ -1139,6 +1153,13 @@ DsPool >> runEvents [
 DsPool >> runningAttempts [
 
 	^ workers collect: [ :each | each attempt ] thenSelect: [ :each | each isNotNil ]
+]
+
+{ #category : 'jobs' }
+DsPool >> runsOneOf: programs [
+	"Whether a worker runs a task with one of these programs. One that was cancelled counts until the worker has stopped it."
+
+	^ self runningAttempts anySatisfy: [ :each | programs includes: each task program ]
 ]
 
 { #category : 'accessing' }
@@ -1307,6 +1328,7 @@ DsPool >> tick [
 	pause := now - lastTick / 1000.0.
 	lastTick := now.
 	pause > 3 ifTrue: [ workers do: [ :each | each forgive: pause ] ].
+	self removeLeftovers.
 	workers copy do: [ :each | self check: each ].
 	workers do: [ :each | each send: #beat id: 0 ].
 	self fillWorkers.
@@ -1325,10 +1347,13 @@ DsPool >> tickForever [
 
 { #category : 'private' }
 DsPool >> tryToRemove: aDirectory [
+	"Answer whether it is gone."
 
-	[ aDirectory ensureDeleteAll ]
-		on: Error
-		do: [ :error | "A task still has a file open: it goes when I stop" ]
+	^ [
+		  aDirectory ensureDeleteAll.
+		  true ]
+		  on: Error
+		  do: [ :error | false ]
 ]
 
 { #category : 'private' }
@@ -1354,9 +1379,7 @@ DsPool >> waitForEndOf: processes [
 DsPool >> waitForTasksOf: programs [
 	"Wait until no worker runs a task with one of these programs. The tasks were cancelled: a worker that does not stop its task is ended some seconds later. When I stop, my workers have ended after that."
 
-	[
-		[ self ask: [ self runningAttempts anySatisfy: [ :each | programs includes: each task program ] ] ] whileTrue: [
-			5 milliSeconds wait ] ]
+	[ [ self ask: [ self runsOneOf: programs ] ] whileTrue: [ 5 milliSeconds wait ] ]
 		on: DsError
 		do: [ :error | switching critical: [ "I have stopped" ] ]
 ]

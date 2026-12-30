@@ -157,6 +157,31 @@ DsStopTest >> testFilesGetTheirNamesBeforeTheOthersAreRemoved [
 		hasSameElements: #( 'part-00001.txt' 'part-00002.txt' 'part-00003.txt' )
 ]
 
+{ #category : 'tests - pools' }
+DsStopTest >> testFilesOfAStoppedJobGoWhenItsTasksHaveEnded [
+	"A task that was cancelled takes a moment to stop, and may write until then."
+
+	| pool files path process end |
+	pool := self newPool.
+	pool start.
+	[
+		files := pool directory / 'job-1'.
+		path := files fullName.
+		process := [
+			           ((pool partition: #( 1 )) collect: [ :each |
+					            [ 1 minute wait ] ensure: [
+							            500 milliSeconds wait.
+							            (path asFileReference / 'late') ensureCreateFile ].
+					            each ]) asArray ] fork.
+		[ pool ask: [ pool runningAttempts isEmpty ] ] whileTrue: [ 10 milliSeconds wait ].
+		500 milliSeconds wait.
+		process terminate.
+		[ pool ask: [ pool runningAttempts isEmpty ] ] whileFalse: [ 10 milliSeconds wait ].
+		end := Time millisecondClockValue + 5000.
+		[ files exists and: [ Time millisecondClockValue < end ] ] whileTrue: [ 10 milliSeconds wait ].
+		self deny: files exists ] ensure: [ pool stop ]
+]
+
 { #category : 'tests - connections' }
 DsStopTest >> testMessageIsSentAsAWholeWhenItsSenderIsStopped [
 
@@ -225,6 +250,21 @@ DsStopTest >> testPoolWhoseStartIsStoppedLeavesNothing [
 			[ pool start ] valueWithin: milliseconds milliSeconds onTimeout: [ ].
 			pool stop ].
 	self deny: directory hasChildren
+]
+
+{ #category : 'tests - pools' }
+DsStopTest >> testStoppedSaveLeavesNothing [
+	"All the files are there, and nobody has the new collection yet."
+
+	| pool source process |
+	pool := self newPool.
+	pool start.
+	[
+		source := DsStoppingSource label: 'a list' pieces: ((pool partition: (1 to: 100) into: 4) node piecesIn: nil).
+		process := [ (DsCollection pool: pool node: source) saved ] fork.
+		[ process isTerminated ] whileFalse: [ 10 milliSeconds wait ].
+		self assertEmpty: (pool ask: [ pool kept ]).
+		self assertEmpty: (pool directory directories select: [ :each | each basename beginsWith: 'kept-' ]) ] ensure: [ pool stop ]
 ]
 
 { #category : 'tests - pools' }

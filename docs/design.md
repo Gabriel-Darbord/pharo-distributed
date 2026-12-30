@@ -228,6 +228,9 @@ faults.
   then the task that wanted to read it.
 - Each attempt has a number. What comes from an attempt that nobody waits for is
   dropped, and its files are removed.
+- A task that was cancelled may write a file after its job has ended. So the pool looks
+  again when no worker runs a task of that job any more, and removes what is left. The
+  process that was stopped does not wait for this.
 - A worker that is killed may leave files of a kept collection that was dropped a
   moment before. When the pool loses a worker, it removes the files of all
   collections that it does not know.
