@@ -8,6 +8,8 @@ The pool tells which workers have which storage, each time one joins or leaves. 
 	fetcher read: 'a file' of: 'storage' from: 0 size: 100
 
 I answer nil when nobody has the bytes: the file is lost, or whoever had it.
+
+I keep a connection for the next request, but only when its answer has come. While a request runs I do not have its connection, so that an answer for a process that was stopped never goes to another one.
 "
 Class {
 	#name : 'DsDataFetcher',
@@ -16,7 +18,8 @@ Class {
 		'name',
 		'places',
 		'connections',
-		'handshake'
+		'handshake',
+		'lock'
 	],
 	#category : 'Distributed-Machines',
 	#package : 'Distributed',
@@ -40,20 +43,13 @@ DsDataFetcher class >> timeLimit [
 
 { #category : 'private' }
 DsDataFetcher >> ask: aPlace for: aRequest [
-	"A connection is kept for the next request, unless something stops this one: its answer would come to the next."
+	"Answer the bytes, or nil."
 
-	| isDone |
-	isDone := false.
-	^ [
-		  [
-			  | connection answer |
-			  connection := self connectionTo: aPlace.
+	^ self with: aPlace do: [ :connection |
+			  | answer |
 			  connection send: #fetch id: 0 object: aRequest.
 			  answer := connection nextFrame.
-			  isDone := true.
 			  answer kind = #data ifTrue: [ answer bytes ] ]
-			  on: NetworkError , DsRefused
-			  do: [ :error | nil ] ] ensure: [ isDone ifFalse: [ self forget: aPlace ] ]
 ]
 
 { #category : 'private' }
@@ -67,12 +63,7 @@ DsDataFetcher >> askPlacesOf: aStorage for: aRequest [
 { #category : 'operations' }
 DsDataFetcher >> canReach: aStorage [
 
-	^ (places at: aStorage ifAbsent: [ #(  ) ]) anySatisfy: [ :place |
-			  [
-				  self connectionTo: place.
-				  true ]
-				  on: NetworkError , DsRefused
-				  do: [ :error | false ] ]
+	^ (places at: aStorage ifAbsent: [ #(  ) ]) anySatisfy: [ :place | (self with: place do: [ :connection | connection ]) isNotNil ]
 ]
 
 { #category : 'operations' }
@@ -85,19 +76,19 @@ DsDataFetcher >> chunk: anInteger of: aMemoryPart [
 { #category : 'operations' }
 DsDataFetcher >> close [
 
-	connections do: [ :each | each close ].
-	connections := Dictionary new
+	lock critical: [
+			connections do: [ :each | each close ].
+			connections := Dictionary new ]
 ]
 
 { #category : 'private' }
-DsDataFetcher >> connectionTo: aPlace [
+DsDataFetcher >> connectTo: aPlace [
 
-	^ connections at: aPlace ifAbsentPut: [
-			  | connection |
-			  connection := DsConnection to: aPlace first port: aPlace second timeout: 5.
-			  handshake join: connection as: DsDataServer role name: name.
-			  connection patience: self class timeLimit.
-			  connection ]
+	| connection |
+	connection := DsConnection to: aPlace first port: aPlace second timeout: 5.
+	handshake join: connection as: DsDataServer role name: name.
+	connection patience: self class timeLimit.
+	^ connection
 ]
 
 { #category : 'operations' }
@@ -122,9 +113,12 @@ DsDataFetcher >> copy: aPath of: aStorage size: size to: aFile [
 ]
 
 { #category : 'private' }
-DsDataFetcher >> forget: aPlace [
+DsDataFetcher >> keep: aConnection for: aPlace [
+	"Another process may have kept one for the same place meanwhile."
 
-	(connections removeKey: aPlace ifAbsent: [ nil ]) ifNotNil: [ :connection | connection close ]
+	lock critical: [
+			connections at: aPlace ifPresent: [ :other | other close ].
+			connections at: aPlace put: aConnection ]
 ]
 
 { #category : 'accessing' }
@@ -160,6 +154,31 @@ DsDataFetcher >> setHandshake: aHandshake name: aString [
 
 	handshake := aHandshake.
 	name := aString.
+	lock := DsLock new.
 	places := Dictionary new.
 	connections := Dictionary new
+]
+
+{ #category : 'private' }
+DsDataFetcher >> with: aPlace do: aBlock [
+	"Answer the value of the block, or nil when the network fails. Unless the block comes to its end, the connection is closed: something may still come over it."
+
+	| connection isDone |
+	isDone := false.
+	^ DsUndisturbed
+		  evaluate: [
+				  [
+					  | value |
+					  lock critical: [ connection := connections removeKey: aPlace ifAbsent: [ nil ] ].
+					  connection ifNil: [ connection := self connectTo: aPlace ].
+					  value := aBlock value: connection.
+					  isDone := true.
+					  value ]
+					  on: NetworkError , DsRefused
+					  do: [ :error | nil ] ]
+		  thenAlways: [
+				  connection ifNotNil: [
+						  isDone
+							  ifTrue: [ self keep: connection for: aPlace ]
+							  ifFalse: [ connection close ] ] ]
 ]

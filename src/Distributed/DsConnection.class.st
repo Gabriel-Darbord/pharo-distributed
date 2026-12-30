@@ -18,7 +18,8 @@ Class {
 		'writing',
 		'input',
 		'output',
-		'patience'
+		'patience',
+		'isMidway'
 	],
 	#category : 'Distributed-Network',
 	#package : 'Distributed',
@@ -149,16 +150,23 @@ DsConnection >> nextFrame [
 
 { #category : 'receiving' }
 DsConnection >> nextFrameUpTo: maximumSize [
-	"A frame from a side that has not proved to know the secret must be small: its size is read before memory is given to it."
+	"A frame from a side that has not proved to know the secret must be small: its size is read before memory is given to it.
+	When a process is stopped while it waits here, nobody knows how much of the frame it has read. So the connection ends at the next question."
 
-	| header size kind |
+	| header size kind bytes |
+	isMidway ifTrue: [
+			self close.
+			ConnectionClosed signal: 'A process was stopped while it read from this connection' ].
+	isMidway := true.
 	header := self next: self headerSize.
 	kind := DsFrame kindOf: header first.
 	size := self integerFrom: header at: 6 size: 5.
 	(kind isNil or: [ size > maximumSize ]) ifTrue: [
 			self close.
 			ConnectionClosed signal: 'What came is no frame of this library, or a frame larger than it may be' ].
-	^ DsFrame kind: kind id: (self integerFrom: header at: 2 size: 4) bytes: (self next: size)
+	bytes := self next: size.
+	isMidway := false.
+	^ DsFrame kind: kind id: (self integerFrom: header at: 2 size: 4) bytes: bytes
 ]
 
 { #category : 'accessing' }
@@ -220,6 +228,7 @@ DsConnection >> setInput: aSocket output: anotherSocket [
 
 	input := aSocket.
 	output := anotherSocket.
+	isMidway := false.
 	writing := DsLock new
 ]
 

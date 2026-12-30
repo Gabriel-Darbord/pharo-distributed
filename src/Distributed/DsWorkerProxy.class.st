@@ -60,7 +60,7 @@ DsWorkerProxy >> connect: aConnection as: aRole [
 		ifTrue: [ receiving := aConnection ]
 		ifFalse: [ sending := aConnection ].
 	(receiving isNil or: [ sending isNil ]) ifTrue: [ ^ self ].
-	outbox := AtomicSharedQueue new.
+	outbox := DsQueue new.
 	reader := [ self read ] forkAt: Processor lowIOPriority named: 'Reader of ' , name.
 	writer := [ self write ] forkAt: Processor lowIOPriority named: 'Writer to ' , name
 ]

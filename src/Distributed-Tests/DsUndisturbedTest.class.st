@@ -76,3 +76,16 @@ DsUndisturbedTest >> testEvaluatesTheEndOnceWhereverATimeLimitFalls [
 	self assertEmpty: (begun reject: [ :each | ended includes: each ]).
 	self assertEmpty: (ended asSet select: [ :each | (ended occurrencesOf: each) > 1 ])
 ]
+
+{ #category : 'tests' }
+DsUndisturbedTest >> testWaitEndsWhenTheProcessOfTheBlockIsEnded [
+	"SUnit does that after a test."
+
+	| ended |
+	ended := Semaphore new.
+	[
+		[ DsUndisturbed value: [ Processor activeProcess terminate ] ]
+			on: DsError
+			do: [ :error | ended signal ] ] fork.
+	self deny: (ended waitTimeoutSeconds: 5)
+]

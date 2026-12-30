@@ -89,19 +89,24 @@ DsJob >> bringTo: aSaved with: aFetcher [
 DsJob >> cancel [
 	"Stop the job from another process. The one that waits for it gets a DsCancelled."
 
-	isCancelled := true.
-	events nextPut: nil
+	DsUndisturbed value: [
+			isCancelled := true.
+			events nextPut: nil ]
 ]
 
 { #category : 'running' }
 DsJob >> close [
-	"Leave nothing behind: no task that still runs, no program in the workers, no file, no data here."
+	"Leave nothing behind: no task that still runs, no program in the workers, no file, no data here. I have no number when I was stopped before I began."
 
+	state = 'done' ifFalse: [
+			state := isCancelled
+				         ifTrue: [ 'cancelled' ]
+				         ifFalse: [ 'failed' ] ].
 	endedAt := DateAndTime now.
 	futures do: [ :each | each isDone ifFalse: [ each cancel ] ].
 	futures := IdentitySet new.
 	stages do: [ :stage | stage programs do: [ :each | pool forgetProgram: each ] ].
-	pool removeFilesOf: self.
+	number ifNotNil: [ pool removeFilesOf: self ].
 	plan := self plan.
 	stages do: [ :each | each close ].
 	node := output := finalStage := stagesOfExchanges := nil
@@ -137,17 +142,15 @@ DsJob >> endedAt [
 
 { #category : 'operations' }
 DsJob >> execute: aBlock [
-	"The block asks for results. Afterwards I am over."
+	"The block asks for results. Afterwards I am over, also when the process that waits for me was stopped."
 
-	number := pool addJob: self.
-	startedAt := DateAndTime now.
-	state := 'running'.
-	^ [ DsUserInterface showing: self while: [ self endWell: aBlock value ] ] ensure: [
-			  state = 'running' ifTrue: [
-					  state := isCancelled
-						           ifTrue: [ 'cancelled' ]
-						           ifFalse: [ 'failed' ] ].
-			  self close ]
+	^ DsUndisturbed
+		  evaluate: [
+				  pool addJob: self.
+				  startedAt := DateAndTime now.
+				  state := 'running'.
+				  DsUserInterface showing: self while: [ self endWell: aBlock value ] ]
+		  thenAlways: [ self close ]
 ]
 
 { #category : 'running' }
@@ -159,7 +162,7 @@ DsJob >> handle: anEvent [
 	stage := anEvent first.
 	index := anEvent second.
 	future := anEvent third.
-	futures remove: future.
+	DsUndisturbed value: [ futures remove: future ].
 	future hasFailed ifFalse: [ ^ stage resultAt: index put: future value ].
 	stage taskEnded: index.
 	details := future error distributedDetails.
@@ -270,6 +273,12 @@ DsJob >> number [
 	^ number
 ]
 
+{ #category : 'accessing' }
+DsJob >> number: anInteger [
+
+	number := anInteger
+]
+
 { #category : 'running' }
 DsJob >> pieceCount [
 	"Answer how many tasks the last stage has. The stages before it run now."
@@ -343,11 +352,13 @@ DsJob >> saveIn: aSaved [
 	self execute: [
 			| fetcher |
 			fetcher := pool newDataFetcher.
-			[
-				[
-					self complete: finalStage.
-					aSaved partitionCount: finalStage results size.
-					self bringTo: aSaved with: fetcher ] whileFalse ] ensure: [ fetcher close ] ]
+			DsUndisturbed
+				evaluate: [
+						[
+							self complete: finalStage.
+							aSaved partitionCount: finalStage results size.
+							self bringTo: aSaved with: fetcher ] whileFalse ]
+				thenAlways: [ fetcher close ] ]
 ]
 
 { #category : 'accessing' }
@@ -364,7 +375,7 @@ DsJob >> setPool: aPool node: aNode output: anOutput [
 	node := aNode.
 	output := anOutput.
 	isCancelled := false.
-	events := AtomicSharedQueue new.
+	events := DsQueue new.
 	futures := IdentitySet new.
 	stages := #(  ).
 	stagesOfExchanges := IdentityDictionary new.
@@ -420,7 +431,7 @@ DsJob >> submit: index of: aStage [
 	task placement: placement.
 	task timeLimit: pool taskTimeLimit.
 	task lateness: [ :seconds | aStage isLate: seconds ].
-	future := futures add: task future.
+	future := DsUndisturbed value: [ futures add: task future ].
 	pool submitTask: task.
 	aStage task: task startedAt: index piece: piece.
 	future whenDone: [ :ended |

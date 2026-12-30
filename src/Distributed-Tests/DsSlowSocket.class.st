@@ -16,7 +16,8 @@ Class {
 	#instVars : [
 		'data',
 		'position',
-		'permits'
+		'permits',
+		'isClosed'
 	],
 	#category : 'Distributed-Tests-Processes',
 	#package : 'Distributed-Tests',
@@ -26,6 +27,7 @@ Class {
 { #category : 'closing' }
 DsSlowSocket >> closeAndDestroy: seconds [
 
+	isClosed := true.
 	self takeAll
 ]
 
@@ -35,7 +37,8 @@ DsSlowSocket >> initialize [
 	super initialize.
 	data := OrderedCollection new.
 	position := 0.
-	permits := Semaphore new
+	permits := Semaphore new.
+	isClosed := false
 ]
 
 { #category : 'testing' }
@@ -52,9 +55,10 @@ DsSlowSocket >> isValid [
 
 { #category : 'accessing' }
 DsSlowSocket >> receiveDataInto: aByteArray startingAt: start [
-	"Answer how many bytes there were. 0 means that nothing more comes."
+	"Wait for data, and answer how many bytes there were. 0 means that nothing more comes."
 
 	| count |
+	[ isClosed or: [ data size > position ] ] whileFalse: [ 1 milliSecond wait ].
 	count := aByteArray size - start + 1 min: data size - position.
 	0 to: count - 1 do: [ :offset | aByteArray at: start + offset put: (data at: position + offset + 1) ].
 	position := position + count.

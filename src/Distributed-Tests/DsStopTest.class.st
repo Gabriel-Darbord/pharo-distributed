@@ -6,21 +6,40 @@ Class {
 	#superclass : 'TestCase',
 	#instVars : [
 		'socket',
-		'connection'
+		'connection',
+		'directory'
 	],
 	#category : 'Distributed-Tests-Processes',
 	#package : 'Distributed-Tests',
 	#tag : 'Processes'
 }
 
+{ #category : 'helpers' }
+DsStopTest >> newPool [
+
+	^ DsPool new
+		  workerCount: 1;
+		  memoryLimit: 512 * 1024 * 1024;
+		  storageIn: directory;
+		  yourself
+]
+
 { #category : 'running' }
 DsStopTest >> setUp [
 
 	super setUp.
+	directory := FileLocator temp asFileReference / ('distributed-stop-' , (DsHandshake randomBytes: 6) hex).
 	socket := DsSlowSocket new.
 	connection := DsConnection new
 		              setInput: socket output: socket;
 		              yourself
+]
+
+{ #category : 'running' }
+DsStopTest >> tearDown [
+
+	directory ensureDeleteAll.
+	super tearDown
 ]
 
 { #category : 'tests - futures' }
@@ -68,6 +87,40 @@ DsStopTest >> testBackgroundBlockThatEndsItsProcessHasAnEnd [
 	self assert: future error class equals: DsCancelled
 ]
 
+{ #category : 'tests - kept' }
+DsStopTest >> testCancelledTaskGivesBackWhatItReserved [
+
+	| memory store run writer |
+	memory := DsSlowMemory new.
+	store := DsKeptStore directory: directory holder: #( 'storage' 'worker' ) memory: [ memory ].
+	run := DsRun directory: directory memory: DsMemory new.
+	run keptStore: store.
+	writer := DsKeptWriter
+		          step: (DsKeepStep id: 1 offset: 0 goesToDisk: false)
+		          index: 1
+		          next: [ :each |  ]
+		          in: run.
+	writer add: 3.
+	[
+		100 milliSeconds wait.
+		memory goOn ] fork.
+	[ [ writer flush ] ensure: [ writer close ] ] valueWithin: 20 milliSeconds onTimeout: [ ].
+	self assert: store bytes equals: 0
+]
+
+{ #category : 'tests - connections' }
+DsStopTest >> testConnectionEndsWhenItsReaderIsStoppedInAMessage [
+	"The rest of the message would be read as another one. Here it looks like one."
+
+	| hidden |
+	hidden := connection headerFor: (DsFrame byteOf: #quit) id: 7 size: 0.
+	socket take: 1.
+	[ connection send: #result id: 1 bytes: hidden ] forkAt: Processor activePriority + 1.
+	[ connection nextFrame ] valueWithin: 20 milliSeconds onTimeout: [ ].
+	socket takeAll.
+	self should: [ connection nextFrame ] raise: ConnectionClosed
+]
+
 { #category : 'tests - connections' }
 DsStopTest >> testMessageIsSentAsAWholeWhenItsSenderIsStopped [
 
@@ -110,4 +163,45 @@ DsStopTest >> testOneProcessUsesOpenSSLAfterATimeLimit [
 	leave signal.
 	self deny: hasMetAnother.
 	self deny: (DsOpenSSL critical: [ isInside ])
+]
+
+{ #category : 'tests - pools' }
+DsStopTest >> testPoolEndsAsAWholeWhenWhoeverStopsItIsStopped [
+
+	| pool processes |
+	pool := self newPool.
+	pool start.
+	self assert: (pool submit: [ 3 + 4 ]) value equals: 7.
+	processes := pool workers collect: [ :each | each process ].
+	[ pool stop ] valueWithin: 1 milliSecond onTimeout: [ ].
+	pool stop.
+	self deny: directory hasChildren.
+	processes do: [ :each | self deny: each isRunning ]
+]
+
+{ #category : 'tests - pools' }
+DsStopTest >> testPoolWhoseStartIsStoppedLeavesNothing [
+
+	1 to: 15 do: [ :milliseconds |
+			| pool |
+			pool := self newPool.
+			pool workerCount: 0.
+			[ pool start ] valueWithin: milliseconds milliSeconds onTimeout: [ ].
+			pool stop ].
+	self deny: directory hasChildren
+]
+
+{ #category : 'tests - pools' }
+DsStopTest >> testTaskGivenToAPoolThatStopsHasAnEnd [
+
+	| pool task future |
+	pool := self newPool.
+	pool
+		workerCount: 0;
+		start.
+	task := DsTaskAtTheEnd work: (DsCall function: #factorial arguments: #( 5 )).
+	task pool: pool.
+	future := pool submitTask: task.
+	self assert: (future waitAtMost: 5 seconds).
+	self assert: future error class equals: DsCancelled
 ]

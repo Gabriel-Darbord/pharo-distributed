@@ -17,7 +17,8 @@ Class {
 		'rows',
 		'bytes',
 		'file',
-		'isOver'
+		'isOver',
+		'lock'
 	],
 	#category : 'Distributed-Keeping',
 	#package : 'Distributed',
@@ -49,25 +50,17 @@ DsKeptWriter >> add: anObject [
 DsKeptWriter >> close [
 	"The task is over. A partition whose end did not come is not kept."
 
-	isOver ifFalse: [ self giveUp ]
+	lock critical: [ isOver ifFalse: [ self giveUp ] ]
 ]
 
 { #category : 'writing' }
 DsKeptWriter >> finish [
-	"All the elements have come: the partition counts as kept from now on. The file is closed before I am over: when the task is cancelled in between, my end closes it."
+	"All the elements have come: the partition counts as kept from now on."
 
 	self flush.
-	file ifNotNil: [ self write: [ file close ] ].
-	isOver ifTrue: [ ^ self ].
-	isOver := true.
-	file
-		ifNil: [
-				store add: (DsKeptData
-						 id: step id
-						 index: index
-						 chunks: chunks
-						 goesToDisk: step goesToDisk) ]
-		ifNotNil: [ store addFile: file for: step index: index ].
+	lock critical: [
+			file ifNotNil: [ self write: [ file close ] ].
+			isOver ifFalse: [ self handOver ] ].
 	run close: self
 ]
 
@@ -104,10 +97,48 @@ DsKeptWriter >> giveUp [
 	file := nil
 ]
 
+{ #category : 'private' }
+DsKeptWriter >> handOver [
+
+	isOver := true.
+	file
+		ifNil: [
+				store add: (DsKeptData
+						 id: step id
+						 index: index
+						 chunks: chunks
+						 goesToDisk: step goesToDisk) ]
+		ifNotNil: [ store addFile: file for: step index: index ]
+]
+
 { #category : 'writing' }
 DsKeptWriter >> keep: encoded rows: anInteger [
+	"When the task is cancelled meanwhile, what I took of the store is still counted, and #close gives it back."
 
-	isOver ifTrue: [ ^ self ].
+	lock critical: [ isOver ifFalse: [ self store: encoded rows: anInteger ] ]
+]
+
+{ #category : 'initialization' }
+DsKeptWriter >> setStep: aStep index: anInteger next: aBlock run: aRun [
+
+	step := aStep.
+	index := anInteger.
+	next := aBlock.
+	run := aRun.
+	store := aRun keptStore.
+	lock := DsLock new.
+	chunkSize := 256.
+	count := 0.
+	buffer := Array new: chunkSize.
+	chunks := OrderedCollection new.
+	bytes := 0.
+	rows := 0.
+	isOver := false
+]
+
+{ #category : 'private' }
+DsKeptWriter >> store: encoded rows: anInteger [
+
 	rows := rows + anInteger.
 	file ifNotNil: [ ^ self write: [ file write: encoded rows: anInteger ] ].
 	(store reserve: encoded size for: step) ifTrue: [
@@ -119,23 +150,6 @@ DsKeptWriter >> keep: encoded rows: anInteger [
 			file writeAll: chunks.
 			file write: encoded rows: anInteger ].
 	self forgetChunks
-]
-
-{ #category : 'initialization' }
-DsKeptWriter >> setStep: aStep index: anInteger next: aBlock run: aRun [
-
-	step := aStep.
-	index := anInteger.
-	next := aBlock.
-	run := aRun.
-	store := aRun keptStore.
-	chunkSize := 256.
-	count := 0.
-	buffer := Array new: chunkSize.
-	chunks := OrderedCollection new.
-	bytes := 0.
-	rows := 0.
-	isOver := false
 ]
 
 { #category : 'writing' }

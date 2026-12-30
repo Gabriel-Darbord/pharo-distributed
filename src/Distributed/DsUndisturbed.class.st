@@ -25,7 +25,8 @@ Class {
 		'failure',
 		'ended',
 		'hasEnded',
-		'isAbandoned'
+		'isAbandoned',
+		'process'
 	],
 	#classVars : [
 		'Current'
@@ -122,14 +123,19 @@ DsUndisturbed >> setWork: aBlock [
 { #category : 'evaluating' }
 DsUndisturbed >> start [
 
-	[ self evaluate ] forkAt: (Processor activePriority + 1 min: Processor highestPriority) named: 'Distributed: undisturbed'
+	process := [ self evaluate ]
+		           forkAt: (Processor activePriority + 1 min: Processor highestPriority)
+		           named: 'Distributed: undisturbed'
 ]
 
 { #category : 'waiting' }
 DsUndisturbed >> waitForEnd [
-	"Only one process waits, and it can come back when it was stopped here. No other process comes between the question and the wait."
+	"Only one process waits, and it can come back when it was stopped here. No other process comes between the question and the wait. My process most often ends before that. If not, look each second whether it is still there: who ends all the processes of an image, as SUnit does after a test, ends mine too."
 
-	[ hasEnded ] whileFalse: [ ended wait ]
+	[ hasEnded ] whileFalse: [
+			((ended waitTimeoutMilliseconds: 1000) and: [ process isTerminated and: [ hasEnded not ] ]) ifTrue: [
+					failure := DsError new messageText: 'The process of a block that must end was ended'.
+					hasEnded := true ] ]
 ]
 
 { #category : 'waiting' }

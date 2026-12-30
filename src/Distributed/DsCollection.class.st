@@ -521,10 +521,15 @@ DsCollection >> saved [
 	A program that makes each collection from the one before sends me from time to time: otherwise the history of the last one grows with each round, and one lost worker can make all of it run again.
 	The files go with #drop, when nobody holds the collection any more, or with the pool."
 
-	| saved |
-	saved := DsSaved pool: pool label: node label.
-	pool addKept: saved. "Before its files: the pool removes those of collections that it does not know"
-	[ (self jobFor: DsSaveOutput new) saveIn: saved ] ifCurtailed: [ saved drop ].
+	| saved isComplete |
+	isComplete := false.
+	DsUndisturbed
+		evaluate: [
+				saved := DsSaved pool: pool label: node label.
+				pool addKept: saved. "Before its files: the pool removes those of collections that it does not know"
+				(self jobFor: DsSaveOutput new) saveIn: saved.
+				isComplete := true ]
+		thenAlways: [ (isComplete or: [ saved isNil ]) ifFalse: [ saved drop ] ].
 	^ self class pool: pool node: (DsSavedNode saved: saved cut: (node hasCurrentCut ifTrue: [ node cut ]))
 ]
 
@@ -597,17 +602,19 @@ DsCollection >> with: aStep [
 
 { #category : 'writing' }
 DsCollection >> writeLinesTo: aDirectory [
-	"Write each element as a line of text in UTF-8, in one file for each partition: part-00001.txt and so on, in their order. The directory must be new or empty. The files have these names when all of them are complete, and none is left when the job fails."
+	"Write each element as a line of text in UTF-8, in one file for each partition: part-00001.txt and so on, in their order. The directory must be new or empty. The files have these names when all of them are complete, and none is left when the job fails or is stopped."
 
 	| directory names |
 	directory := aDirectory asFileReference asAbsolute.
 	(directory exists and: [ directory hasChildren ]) ifTrue: [ DsError signal: 'There is something in ' , directory fullName ].
 	directory ensureCreateDirectory.
-	[
-		names := (self jobFor: (DsLineOutput directory: directory distributedLocation)) run.
-		names doWithIndex: [ :each :index |
-			DsSystem current insist: [ directory / each renameTo: ('part-{1}.txt' format: { (index printPaddedWith: $0 to: 5) }) ] ] ]
-		ensure: [
+	DsUndisturbed
+		evaluate: [
+				names := (self jobFor: (DsLineOutput directory: directory distributedLocation)) run.
+				DsUndisturbed value: [
+						names doWithIndex: [ :each :index |
+							DsSystem current insist: [ directory / each renameTo: ('part-{1}.txt' format: { (index printPaddedWith: $0 to: 5) }) ] ] ] ]
+		thenAlways: [
 		directory files do: [ :each | (each basename beginsWith: '_') ifTrue: [ DsSystem current insist: [ each ensureDelete ] ] ] ].
 	^ directory
 ]

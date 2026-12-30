@@ -62,7 +62,8 @@ Class {
 		'kept',
 		'keptMemory',
 		'codeNumber',
-		'dataServer'
+		'dataServer',
+		'switching'
 	],
 	#classVars : [
 		'Running'
@@ -120,21 +121,25 @@ DsPool class >> workers: anInteger [
 
 { #category : 'instance creation' }
 DsPool class >> workers: anInteger do: aBlock [
-	"Evaluate the block with a pool, which is stopped afterwards. Answer what the block answers."
+	"Evaluate the block with a pool, which is stopped afterwards, also when a time limit or #terminate stops the process that waits. Answer what the block answers."
 
 	| pool |
-	pool := self workers: anInteger.
-	^ [ aBlock value: pool ] ensure: [ pool stop ]
+	^ DsUndisturbed
+		  evaluate: [
+				  pool := self new
+					          workerCount: anInteger;
+					          yourself.
+				  pool start.
+				  aBlock value: pool ]
+		  thenAlways: [ pool ifNotNil: [ pool stop ] ]
 ]
 
 { #category : 'starting and stopping' }
 DsPool >> abandon [
-	"The processes of my workers are not mine: I was saved with the image, and it starts again."
+	"The processes of my workers are not mine: I was saved with the image, and it starts again. Nobody holds my lock any more."
 
-	isRunning := false.
-	self stopProcesses.
-	self failAll: 'The image was started again, and the workers of the pool are gone'.
-	workers := OrderedCollection new
+	switching := DsLock new.
+	self leaveWorkers: 'The image was started again, and the workers of the pool are gone'
 ]
 
 { #category : 'private - workers' }
@@ -149,13 +154,13 @@ DsPool >> accept: aWorker [
 
 { #category : 'jobs' }
 DsPool >> addJob: aJob [
-	"Answer the number of the job. The last jobs are kept, to look at."
+	"Give the job its number. The last jobs are kept, to look at."
 
-	^ self ask: [
-			  jobNumber := jobNumber + 1.
-			  jobs size >= 20 ifTrue: [ jobs removeFirst ].
-			  jobs add: aJob.
-			  jobNumber ]
+	self ask: [
+			jobNumber := jobNumber + 1.
+			jobs size >= 20 ifTrue: [ jobs removeFirst ].
+			aJob number: jobNumber.
+			jobs add: aJob ]
 ]
 
 { #category : 'kept' }
@@ -183,7 +188,7 @@ DsPool >> assign [
 	"Give the waiting tasks to the idle workers, in their order. A task whose data is kept waits a moment for a worker that has it."
 
 	| free index |
-	waiting ifEmpty: [ ^ self ].
+	(isRunning not or: [ waiting isEmpty ]) ifTrue: [ ^ self ].
 	self renewOutdated.
 	self compareCode.
 	free := workers select: [ :each | each isFree ].
@@ -195,6 +200,23 @@ DsPool >> assign [
 					waiting removeAt: index.
 					self give: task to: worker.
 					worker isFree ifFalse: [ free remove: worker ] ] ]
+]
+
+{ #category : 'private' }
+DsPool >> begin [
+	"I count as running before anything can arrive, and what arrives early waits for the dispatcher."
+
+	directory := DsPoolDirectory createIn: (parentDirectory ifNil: [ FileLocator temp asFileReference ]).
+	events := DsQueue new.
+	isRunning := true.
+	[ self open ]
+		on: Error
+		do: [ :error |
+				self leaveWorkers: 'The pool could not start'.
+				directory ensureDeleteAll.
+				error pass ].
+	self class running add: self.
+	self dispatch: [ self fillWorkers ]
 ]
 
 { #category : 'saving' }
@@ -264,16 +286,9 @@ DsPool >> checkThatSomeoneWorks [
 DsPool >> codeChanged: anAnnouncement [
 	"The workers have the code from before this change. Many changes may come one after the other: only the next task needs to know. What is kept was made by the old code."
 
-	codeNumber := codeNumber + 1.
-	self dispatch: [
-			codePrints := nil.
-			comparing := nil.
-			launcher forgetCopy.
-			kept do: [ :each | each isPlanned ifTrue: [ self dropKept: each renew ] ].
-			workers do: [ :each |
-					(each isCopy or: [ each isStarting and: [ imageFile isNil and: [ each isLocal ] ] ])
-						ifTrue: [ each isOutdated: true ]
-						ifFalse: [ each isStarting ifFalse: [ each mustCompare: true ] ] ] ]
+	DsUndisturbed value: [
+			codeNumber := codeNumber + 1.
+			self dispatch: [ self forgetCode ] ]
 ]
 
 { #category : 'private - code' }
@@ -376,6 +391,27 @@ DsPool >> dropKept: id [
 ]
 
 { #category : 'private' }
+DsPool >> end [
+	"The dispatcher ends what it does first. What others left for it after that I evaluate myself, so that nobody waits for an answer that never comes."
+
+	| processes |
+	isRunning := false.
+	self class running remove: self ifAbsent: [ ].
+	self waitForDispatcher.
+	self stopProcesses.
+	workers do: [ :each | each quit ].
+	processes := workers collect: [ :each | each process ] thenSelect: [ :each | each isNotNil ].
+	self waitForEndOf: processes.
+	workers do: [ :each | each giveUp ].
+	self waitForEndOf: processes.
+	events takeAll do: [ :each | self runEvent: each ].
+	self failAll: 'The pool was stopped'.
+	workers := OrderedCollection new.
+	launcher close.
+	DsSystem current removeWithOpenFiles: directory
+]
+
+{ #category : 'private' }
 DsPool >> failAll: aString [
 	"The workers are gone."
 
@@ -406,7 +442,21 @@ DsPool >> failToStart [
 DsPool >> fillWorkers [
 	"Start the workers that are missing on this machine."
 
+	isRunning ifFalse: [ ^ self ].
 	workerCount - (workers count: [ :each | each isLocal ]) timesRepeat: [ self startWorker ]
+]
+
+{ #category : 'private - code' }
+DsPool >> forgetCode [
+
+	codePrints := nil.
+	comparing := nil.
+	launcher forgetCopy.
+	kept do: [ :each | each isPlanned ifTrue: [ self dropKept: each renew ] ].
+	workers do: [ :each |
+			(each isCopy or: [ each isStarting and: [ imageFile isNil and: [ each isLocal ] ] ])
+				ifTrue: [ each isOutdated: true ]
+				ifFalse: [ each isStarting ifFalse: [ each mustCompare: true ] ] ]
 ]
 
 { #category : 'kept' }
@@ -483,6 +533,7 @@ DsPool >> initialize [
 	silenceLimit := 20 seconds.
 	lossLimit := 3.
 	isRunning := false.
+	switching := DsLock new.
 	workers := OrderedCollection new.
 	waiting := OrderedCollection new.
 	listeners := OrderedCollection new.
@@ -647,8 +698,9 @@ DsPool >> keptMemory: bytesOrNil [
 	"How much memory one worker may use for the partitions that it keeps, of all collections together. With nil, the default, it is a third of what the copy of this image leaves of #memoryLimit. 0 keeps nothing in memory.
 	When I run already, the workers put away at once what is over the limit."
 
-	keptMemory := bytesOrNil.
-	isRunning ifTrue: [ self dispatch: [ self sendKeptMemoryTo: workers ] ]
+	DsUndisturbed value: [
+			keptMemory := bytesOrNil.
+			isRunning ifTrue: [ self dispatch: [ self sendKeptMemoryTo: workers ] ] ]
 ]
 
 { #category : 'kept' }
@@ -656,6 +708,15 @@ DsPool >> keptReport [
 	"Answer a text with a line for each collection that keeps its partitions: how much of it is in memory and on disk, and how often it was used. #kept answers what tells more of each."
 
 	^ DsKeptReport textOfAll: kept asArray
+]
+
+{ #category : 'private' }
+DsPool >> leaveWorkers: aString [
+
+	isRunning := false.
+	self stopProcesses.
+	self failAll: aString.
+	workers := OrderedCollection new
 ]
 
 { #category : 'collections' }
@@ -814,7 +875,8 @@ DsPool >> open [
 			              address: #[ 127 0 0 1 ]
 			              port: 0
 			              secret: secret
-			              do: [ :connection :role :name | self dispatch: [ self connected: connection as: role name: name ] ]).
+			              do: [ :connection :role :name |
+			              self welcome: connection with: [ self connected: connection as: role name: name ] ]).
 	launcher := DsLauncher
 		            directory: directory
 		            memory: memoryLimit
@@ -824,9 +886,7 @@ DsPool >> open [
 		imageFile: imageFile;
 		open.
 	joinSecret ifNotNil: [ self openForOtherMachines ].
-	events := AtomicSharedQueue new.
 	lastTick := Time millisecondClockValue.
-	isRunning := true.
 	dispatcher := [ self runEvents ] forkAt: Processor userInterruptPriority named: 'Dispatcher of a pool'.
 	ticker := [ self tickForever ] forkAt: Processor userInterruptPriority named: 'Clock of a pool'.
 	poller := DsSocketPoller new.
@@ -843,7 +903,7 @@ DsPool >> openForOtherMachines [
 			 address: joinAddress
 			 port: joinPort
 			 handshake: self joinHandshake
-			 do: [ :connection :role :name | self dispatch: [ self joined: connection as: role name: name ] ]).
+			 do: [ :connection :role :name | self welcome: connection with: [ self joined: connection as: role name: name ] ]).
 	dataServer := DsDataServer
 		              storage: directory
 		              address: joinAddress
@@ -1042,16 +1102,19 @@ DsPool >> repeatLateTasks [
 ]
 
 { #category : 'private - dispatcher' }
-DsPool >> runEvents [
+DsPool >> runEvent: aBlock [
 	"An error in a block must not end the dispatcher, on which every task depends."
 
-	[
-		| event |
-		event := events next.
-		event
-			on: Error
-			do: [ :error |
-			self rememberLoss: 'Error in the pool: ' , error description , String cr , error signalerContext stackTraceString ] ] repeat
+	aBlock
+		on: Error
+		do: [ :error |
+		self rememberLoss: 'Error in the pool: ' , error description , String cr , error signalerContext stackTraceString ]
+]
+
+{ #category : 'private - dispatcher' }
+DsPool >> runEvents [
+
+	[ isRunning ] whileTrue: [ self runEvent: events next ]
 ]
 
 { #category : 'private - dispatcher' }
@@ -1099,17 +1162,18 @@ DsPool >> silenceLimit: aDuration [
 
 { #category : 'starting and stopping' }
 DsPool >> start [
+	"When the process that starts me is stopped before I run, I stop again."
 
-	isRunning ifTrue: [ ^ self ].
-	directory := DsPoolDirectory createIn: (parentDirectory ifNil: [ FileLocator temp asFileReference ]).
-	[ self open ]
-		on: Error
-		do: [ :error |
-				self abandon.
-				directory ensureDeleteAll.
-				error pass ].
-	self class running add: self.
-	self dispatch: [ self fillWorkers ]
+	| hasBegun isReady |
+	hasBegun := isReady := false.
+	DsUndisturbed
+		evaluate: [
+				switching critical: [
+						isRunning ifFalse: [
+								hasBegun := true.
+								self begin ] ].
+				isReady := true ]
+		thenAlways: [ (hasBegun and: [ isReady not ]) ifTrue: [ self stop ] ]
 ]
 
 { #category : 'private - workers' }
@@ -1123,22 +1187,9 @@ DsPool >> startWorker [
 
 { #category : 'starting and stopping' }
 DsPool >> stop [
-	"End the workers, cancel the tasks that have not ended, and remove every file."
+	"End the workers, cancel the tasks that have not ended, and remove every file. When the process that stops me is stopped itself, I still end as a whole."
 
-	| processes |
-	isRunning ifFalse: [ ^ self ].
-	isRunning := false.
-	self class running remove: self ifAbsent: [ ].
-	self stopProcesses.
-	workers do: [ :each | each quit ].
-	processes := workers collect: [ :each | each process ] thenSelect: [ :each | each isNotNil ].
-	self waitForEndOf: processes.
-	workers do: [ :each | each giveUp ].
-	self waitForEndOf: processes.
-	self failAll: 'The pool was stopped'.
-	workers := OrderedCollection new.
-	launcher close.
-	DsSystem current removeWithOpenFiles: directory
+	DsUndisturbed value: [ switching critical: [ isRunning ifTrue: [ self end ] ] ]
 ]
 
 { #category : 'private' }
@@ -1203,12 +1254,17 @@ DsPool >> submit: aBlockOrSelector withArguments: aCollection [
 
 { #category : 'tasks' }
 DsPool >> submitTask: aTask [
+	"When I stop meanwhile, nobody may look at the task any more: so I look once again."
 
 	isRunning ifFalse: [ DsError signal: 'The pool does not run. Send it #start' ].
 	aTask future setPool: self.
 	self dispatch: [
 			waiting add: aTask.
 			self assign ].
+	isRunning ifFalse: [
+			aTask future fail: (DsCancelled new
+					 messageText: 'The pool was stopped';
+					 yourself) ].
 	^ aTask future
 ]
 
@@ -1258,6 +1314,16 @@ DsPool >> tryToRemove: aDirectory [
 ]
 
 { #category : 'private' }
+DsPool >> waitForDispatcher [
+	"It may be writing a copy of the image, or evaluate a block of the user for the end of a future: so do not wait for ever."
+
+	| end |
+	self dispatch: [ "The dispatcher sees that I stop" ].
+	end := Time millisecondClockValue + 30000.
+	[ dispatcher isTerminated or: [ Time millisecondClockValue > end ] ] whileFalse: [ 1 milliSecond wait ]
+]
+
+{ #category : 'private' }
 DsPool >> waitForEndOf: processes [
 	"Wait a second at most."
 
@@ -1282,6 +1348,17 @@ DsPool >> waitForWorkers: count within: aDuration [
 DsPool >> watchCode [
 
 	self class codeChangeAnnouncer weak when: SystemAnnouncement send: #codeChanged: to: self
+]
+
+{ #category : 'private - workers' }
+DsPool >> welcome: aConnection with: aBlock [
+	"The dispatcher evaluates the block, unless I have stopped: then nobody else would close the connection."
+
+	self dispatch: [
+			isRunning
+				ifTrue: [ aBlock value ]
+				ifFalse: [ aConnection close ] ].
+	isRunning ifFalse: [ aConnection close ]
 ]
 
 { #category : 'private - dispatcher' }
