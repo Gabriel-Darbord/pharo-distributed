@@ -22,7 +22,7 @@ BaselineOfDistributed >> baseline: spec [
 	spec for: #common do: [
 			spec
 				baseline: 'Interleavings'
-				with: [ spec repository: 'github://Gabriel-Darbord/pharo-interleavings:5f73eae7d2c853125fdbea7c7d2b529de267642c/src' ].
+				with: [ spec repository: 'github://Gabriel-Darbord/pharo-interleavings:4b728c86eb124b84fe5cebdc46580677f0b13482/src' ].
 			spec
 				package: 'Distributed';
 				package: 'Distributed-Hadoop' with: [ spec requires: #( 'Distributed' ) ];
