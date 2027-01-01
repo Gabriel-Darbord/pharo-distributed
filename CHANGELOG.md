@@ -36,3 +36,6 @@
   `terminate`. Before, two processes could then be inside of one lock, a message could be
   sent in part, and a pool or files of a job could stay behind. [Pools and
   tasks](docs/tasks.md#stopping-a-process-that-uses-a-pool) says what happens now.
+- The searches for races also cover several actions that wait for a future while it ends
+  or is cancelled, and a queue that is emptied while two processes fill it. [Tests and
+  checks](docs/checks.md#tests) says how they show that they find a fault.

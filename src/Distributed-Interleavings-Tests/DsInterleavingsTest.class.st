@@ -7,6 +7,8 @@ Each test searches for ten seconds at most, which is some thousand orders. A lon
 
 	DsInterleavingsTest seconds: 60
 
+Two of my tests search in a class with a fault, DsLosingFuture and DsDroppingQueue. They show that the same search in DsFuture and DsQueue would find such a fault.
+
 My package is not in the group 'tests', because it loads another library. The group 'interleavings' has it.
 "
 Class {
@@ -30,6 +32,76 @@ DsInterleavingsTest class >> seconds [
 DsInterleavingsTest class >> seconds: anInteger [
 
 	seconds := anInteger
+]
+
+{ #category : 'helpers' }
+DsInterleavingsTest >> actionsOf: aFutureClass [
+	"Answer a block for a search. Two processes ask for three actions, while one process ends the future well and another one cancels it."
+
+	^ [
+		  | future errors addAction values |
+		  future := aFutureClass new.
+		  errors := (1 to: 3) collect: [ :each | OrderedCollection new ].
+		  addAction := [ :index | future whenDone: [ :ended | (errors at: index) add: ended error ] ].
+		  values := {
+			            [
+				            addAction value: 1.
+				            addAction value: 2 ].
+			            [ addAction value: 3 ].
+			            [ future cancel ].
+			            [ future succeedWithBytes: #[  ] ] } inParallel.
+		  self assert: future hasFailed equals: values last not.
+		  errors do: [ :each | self assert: each asArray equals: { future error } ] ]
+]
+
+{ #category : 'asserting' }
+DsInterleavingsTest >> assertSearchFindsTheFaultIn: aBlock [
+	"The schedule that the search finds must fail in the same way when it runs again."
+
+	| explorer report |
+	explorer := self interleavingExplorer.
+	self timeLimit: explorer longestTime.
+	report := explorer check: aBlock.
+	self assert: report hasFailed description: [ report printString ].
+	self assert: report failure kind equals: #assertion.
+	self assert: report replay equals: report failure
+]
+
+{ #category : 'asserting' }
+DsInterleavingsTest >> assertTaken: aCollection whenLimitedCompleted: anInteger [
+	"The process with a time limit puts 1 and 2, and has completed so many of these writes. The next one may be there or not. The other process puts 11 and 12."
+
+	| limited |
+	self assert: (aCollection select: [ :each | each > 10 ]) asArray equals: #( 11 12 ).
+	limited := aCollection select: [ :each | each < 10 ].
+	self assert: limited asArray equals: (1 to: limited size) asArray.
+	self assert: (limited size between: anInteger and: anInteger + 1) description: [
+			'{1} writes were completed, and {2} objects came out' format: {
+					anInteger.
+					limited size } ]
+]
+
+{ #category : 'helpers' }
+DsInterleavingsTest >> drainsOf: aQueueClass [
+	"Answer a block for a search. Two processes put objects into a queue while a third one takes them, and a time limit can stop the first one."
+
+	^ [
+		  | queue completed taken |
+		  queue := aQueueClass new.
+		  completed := 0.
+		  taken := OrderedCollection new.
+		  {
+			  [
+				  self stopSoon: [
+						  1 to: 2 do: [ :each |
+								  queue nextPut: each.
+								  completed := each ] ] ].
+			  [
+				  queue nextPut: 11.
+				  queue nextPut: 12 ].
+			  [ 2 timesRepeat: [ taken addAll: queue takeAll ] ] } inParallel.
+		  taken addAll: queue takeAll.
+		  self assertTaken: taken whenLimitedCompleted: completed ]
 ]
 
 { #category : 'running' }
@@ -111,6 +183,12 @@ DsInterleavingsTest >> testFutureEvaluatesEachActionOnce [
 				[ self stopSoon: [ future cancel ] ].
 				[ future succeedWithBytes: #[  ] ] } inParallel.
 			self assert: count equals: 1 ]
+]
+
+{ #category : 'tests - futures' }
+DsInterleavingsTest >> testFutureGivesAllActionsTheSameEnd [
+
+	self assertInterleavings: (self actionsOf: DsFuture)
 ]
 
 { #category : 'tests - futures' }
@@ -215,6 +293,12 @@ DsInterleavingsTest >> testPoolStopsAsAWhole [
 ]
 
 { #category : 'tests - queue' }
+DsInterleavingsTest >> testQueueGivesEachObjectOnceWhenAllAreTaken [
+
+	self assertInterleavings: (self drainsOf: DsQueue)
+]
+
+{ #category : 'tests - queue' }
 DsInterleavingsTest >> testQueueGoesOnWhenAProcessIsStopped [
 	"An AtomicSharedQueue can break here: whoever takes from it then waits for ever."
 
@@ -239,6 +323,18 @@ DsInterleavingsTest >> testQueueWakesTheProcessThatWaits [
 				[ queue nextPut: 2 ].
 				[ queue next + queue next ] } inParallel.
 			self assertEmpty: queue ]
+]
+
+{ #category : 'tests - queue' }
+DsInterleavingsTest >> testSearchFindsADroppedObject [
+
+	self assertSearchFindsTheFaultIn: (self drainsOf: DsDroppingQueue)
+]
+
+{ #category : 'tests - futures' }
+DsInterleavingsTest >> testSearchFindsALostAction [
+
+	self assertSearchFindsTheFaultIn: (self actionsOf: DsLosingFuture)
 ]
 
 { #category : 'tests - kept' }
