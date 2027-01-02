@@ -13,15 +13,28 @@ and macOS for one of them.
 
 The group `interleavings` adds the package `Distributed-Interleavings-Tests`, and loads
 [pharo-interleavings](https://github.com/Gabriel-Darbord/pharo-interleavings) from GitHub.
-These tests simulate two to four processes, and try the orders in which they can run. In
+These tests simulate two to six processes, and try the orders in which they can run. In
 some of them a process is stopped, at each of its steps. They look at the end of a
 future and at the actions that wait for it, at kept results, at the queue, and at the end
 of a pool. Each test searches for some seconds. `DsInterleavingsTest seconds: 60` lets
 each of them search for a minute.
 
-Two of the tests search in a class with a fault: a future that can lose an action, and a
-queue that can lose an object. Each search must find the fault, and the order that it found
-must fail again in the same way.
+In most tests the processes have the same priority. One test has waiters, actions, a
+success and a cancellation at different priorities, so that one of them can interrupt
+another that holds the lock of the future. This searches longer in it, for two minutes at
+most and with up to 40,000 orders instead of 10,000:
+
+```smalltalk
+DsInterleavingsTest new longCompletionSearch
+```
+
+The answer says how many orders it tried. On a laptop, the test tried 2,400 to 3,300
+orders in its ten seconds, and the longer search 28,000 to 38,000.
+
+Three of the tests search in a class with a fault: a future that can lose an action, a
+future that ends without its lock, and a queue that can lose an object. Each search must
+find the fault, and the order that it found must fail again in the same way. For the future
+without its lock, real processes must then fail in that way too.
 
 ## The answers of another engine
 
