@@ -7,7 +7,11 @@ Each test searches for ten seconds at most, which is some thousand orders. A lon
 
 	DsInterleavingsTest seconds: 60
 
-Two of my tests search in a class with a fault, DsLosingFuture and DsDroppingQueue. They show that the same search in DsFuture and DsQueue would find such a fault.
+For a longer search with different process priorities and a higher schedule limit:
+
+	DsInterleavingsTest new longCompletionSearch
+
+Three of my tests search in classes with a fault, DsLosingFuture, DsUnlockedFuture and DsDroppingQueue. They show that the same search in DsFuture and DsQueue would find such a fault.
 
 My package is not in the group 'tests', because it loads another library. The group 'interleavings' has it.
 "
@@ -55,6 +59,15 @@ DsInterleavingsTest >> actionsOf: aFutureClass [
 ]
 
 { #category : 'asserting' }
+DsInterleavingsTest >> assertEach: aCollection hasOnly: anObject [
+	"Each process and each action got the end of the future once."
+
+	aCollection do: [ :each |
+			self assert: each size equals: 1.
+			self assert: each first identicalTo: anObject ]
+]
+
+{ #category : 'asserting' }
 DsInterleavingsTest >> assertSearchFindsTheFaultIn: aBlock [
 	"The schedule that the search finds must fail in the same way when it runs again."
 
@@ -64,7 +77,8 @@ DsInterleavingsTest >> assertSearchFindsTheFaultIn: aBlock [
 	report := explorer check: aBlock.
 	self assert: report hasFailed description: [ report printString ].
 	self assert: report failure kind equals: #assertion.
-	self assert: report replay equals: report failure
+	self assert: report replay equals: report failure.
+	^ report
 ]
 
 { #category : 'asserting' }
@@ -79,6 +93,32 @@ DsInterleavingsTest >> assertTaken: aCollection whenLimitedCompleted: anInteger 
 			'{1} writes were completed, and {2} objects came out' format: {
 					anInteger.
 					limited size } ]
+]
+
+{ #category : 'helpers' }
+DsInterleavingsTest >> completionOf: aFutureClass [
+	"Answer a block for a search. Two processes wait for a future and two ask for an action, while one cancels it and another one ends it well. The one that ends it has a higher priority than the one that cancels. So it can interrupt that one, and the last #whenDone:, even in a DsUndisturbed, which runs one priority above its caller."
+
+	^ [
+		  | future errors done priority won |
+		  future := aFutureClass new.
+		  errors := (1 to: 4) collect: [ :each | OrderedCollection new ].
+		  done := Semaphore new.
+		  priority := Processor activePriority.
+		  self fork: [ errors first add: future error ] at: priority + 4 thenSignal: done.
+		  self fork: [ errors second add: future error ] at: priority + 1 thenSignal: done.
+		  self fork: [ future whenDone: [ :ended | errors third add: ended error ] ] at: priority + 3 thenSignal: done.
+		  self fork: [ future cancel ] at: priority thenSignal: done.
+		  self
+			  fork: [
+					  1 milliSecond wait.
+					  won := future succeedWithBytes: #[  ] ]
+			  at: priority + 2
+			  thenSignal: done.
+		  future whenDone: [ :ended | errors fourth add: ended error ].
+		  5 timesRepeat: [ done wait ].
+		  self assert: won equals: future hasFailed not.
+		  self assertEach: errors hasOnly: future error ]
 ]
 
 { #category : 'helpers' }
@@ -104,12 +144,31 @@ DsInterleavingsTest >> drainsOf: aQueueClass [
 		  self assertTaken: taken whenLimitedCompleted: completed ]
 ]
 
+{ #category : 'helpers' }
+DsInterleavingsTest >> fork: aBlock at: aPriority thenSignal: aSemaphore [
+
+	[
+		aBlock value.
+		aSemaphore signal ] forkAt: aPriority
+]
+
 { #category : 'running' }
 DsInterleavingsTest >> interleavingExplorer [
 
 	^ super interleavingExplorer
 		  timeLimit: self class seconds seconds;
 		  yourself
+]
+
+{ #category : 'helpers' }
+DsInterleavingsTest >> longCompletionSearch [
+	"Answer the report of a search that takes two minutes at most, and tries up to four times as many schedules in each of its two parts as the tests do."
+
+	^ self interleavingExplorer
+		  timeLimit: 2 minutes;
+		  maxSchedules: 20000;
+		  randomSchedules: 20000;
+		  check: (self completionOf: DsFuture)
 ]
 
 { #category : 'helpers' }
@@ -207,6 +266,12 @@ DsInterleavingsTest >> testFutureGivesOneValueToAll [
 				          [ self stopSoon: [ future value ] ] } inParallel.
 			self assert: values first equals: #( 1 2 3 ).
 			self assert: values second identicalTo: values first ]
+]
+
+{ #category : 'tests - futures' }
+DsInterleavingsTest >> testFutureGivesWaitersAndActionsTheSameEndAtDifferentPriorities [
+
+	self assertInterleavings: (self completionOf: DsFuture)
 ]
 
 { #category : 'tests - locks' }
@@ -335,6 +400,16 @@ DsInterleavingsTest >> testSearchFindsADroppedObject [
 DsInterleavingsTest >> testSearchFindsALostAction [
 
 	self assertSearchFindsTheFaultIn: (self actionsOf: DsLosingFuture)
+]
+
+{ #category : 'tests - futures' }
+DsInterleavingsTest >> testSearchFindsAnUnlockedEnd [
+
+	| report confirmation |
+	report := self assertSearchFindsTheFaultIn: (self completionOf: DsUnlockedFuture).
+	confirmation := report confirm.
+	self assert: confirmation isConfirmed description: [ confirmation printString ].
+	self assert: confirmation failure equals: report failure
 ]
 
 { #category : 'tests - kept' }
